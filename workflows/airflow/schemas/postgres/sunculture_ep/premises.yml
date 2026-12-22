@@ -1,0 +1,62 @@
+_meta:
+  version: "1.1"
+  created: "2025-06-11"
+  owner: "Rodgers Nyangweso"
+  description: "Premises Schema "
+
+source:
+  type: postgres
+  database: "sunculture_ep"
+  table: "premises"
+
+  columns:
+    id:
+      type: uuid
+      primary_key: true
+      nullable: false
+      active: true
+
+    customer_id:
+      type: int4
+      nullable: false
+      active: true
+
+    account_id:
+      type: _int4
+      nullable: false
+      active: true
+
+    premise_type_id:
+      type: uuid
+      nullable: false
+      active: true
+
+    premise_name:
+      type: varchar(255)
+      nullable: true
+      active: true
+
+    substate_id:
+      type: uuid
+      nullable: true
+      active: true
+
+    town:
+      type: varchar(255)
+      nullable: true
+      active: true
+
+    courier_location_id:
+      type: uuid
+      nullable: true
+      active: true
+
+    created_at:
+      type: timestamp
+      nullable: false
+      active: true
+
+    updated_at:
+      type: timestamp
+      nullable: false
+      active: true
