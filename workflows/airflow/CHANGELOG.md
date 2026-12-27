@@ -2,6 +2,8 @@
 
 ## [1.0.0] - 2026-12-27
 
+**Contributors:** Rodgers Nyangweso
+
 ## Added
 
 - **`enabled` on every table (required).** `true` gives the table a task; `false` still validates it against its contract but gives it no task. When every table of a `<pipeline>__<frequency_tier>` is off, that DAG isn't created. It is set on each table and is not allowed in `defaults`.
