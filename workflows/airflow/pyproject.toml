@@ -11,15 +11,20 @@ authors = [
     {name = "Rodgers Nyangweso"}
 ]
 
-# Runtime dependencies of the dataflow package (connectors + engine).
+# Runtime dependencies of include/ (utils + connectors).
 # Airflow itself is NOT listed: it comes with the apache/airflow base image, and
 # the Dockerfile pins apache-airflow==$AIRFLOW_VERSION during install so pip can
 # never up/downgrade it. Libraries Airflow already ships use lower bounds only,
 # so they can't conflict with Airflow's own pins.
 dependencies = [
-    # Database drivers
+    # Database / system drivers - one per include/connectors/<system>, all imported lazily
     "psycopg2-binary==2.9.10",
     "mysqlclient==2.2.7",
+    "clickhouse-connect==0.8.17",
+    "confluent-kafka>=2.3",
+    # Already in the apache/airflow image (amazon + google providers) - lower bounds only
+    "boto3>=1.28",
+    "google-cloud-bigquery>=3.11",
 
     # Utilities
     "pyyaml>=6.0",
@@ -28,13 +33,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Extras the DAGs need on top of the base image (incl. legacy DAGs in dags/legacy/).
+# Extras the DAGs need on top of the base image.
 # The mysql/postgres/common-sql providers are NOT pinned here: apache/airflow:2.10.5
 # already ships the versions tested with it (6.0.0 / 6.0.0 / 1.21.0, per Airflow's
 # constraints file). Newer provider pins conflict with apache-airflow==2.10.5.
 airflow = [
     "connexion[swagger-ui]",
-    "clickhouse-connect==0.8.17",
 ]
 
 # dbt projects in dbt/ - installed into a SEPARATE venv in the Dockerfile (never with
@@ -68,10 +72,10 @@ conflicts = [
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["dataflow*"]
+include = ["include*"]
 
 [tool.pytest.ini_options]
-# Run from workflows/airflow: `pytest` (pythonpath makes dataflow importable without installing it)
+# Run from workflows/airflow: `pytest` (pythonpath makes include importable without installing it)
 pythonpath = ["."]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
@@ -83,7 +87,7 @@ markers = [
 extend = "../../pyproject.toml" # line length, target, rule selection
 
 [tool.ruff.lint.isort]
-known-first-party = ["dataflow"]
+known-first-party = ["include"]
 
 [tool.coverage.run]
-source = ["dataflow"]
+source = ["include"]

@@ -1,0 +1,172 @@
+# ============================================================================
+# Connections - every connection the pipelines use. Configs refer to them by conn_id.
+#
+# Format: include/loaders/connections.py. Values are ${VAR} / ${VAR:-default}, read from
+# the root .env (docker-compose passes it to every container: env_file). Secrets never
+# live here - a password must be a ${VAR}.
+#
+# Served to Airflow by include/adapters/airflow_secrets.py (AIRFLOW__SECRETS__BACKEND),
+# so adding a connection = an entry here + its variables in .env. No compose change.
+#
+#   make connections    # every connection, who uses it, which variables are missing
+#
+# `database` is the database to connect to (Airflow receives it as `schema`, its name
+# for it). A connection is a server and a login, nothing more: Postgres schemas are named
+# on each pipeline's source/destination, so one connection serves every schema.
+#
+# Settings sit beside host/port/...: which ones each conn_type requires or allows is
+# SETTINGS in include/loaders/connections.py (timeouts keep their driver's unit).
+#
+# This file is the only place connection values are set: the clients have no defaults.
+# A required value that is missing fails the config load (or, for a connection made in
+# the UI / AIRFLOW_CONN_*, the task) and names the connection and the key. An optional
+# setting left out is not passed to the driver; create_database left out means off.
+# ============================================================================
+
+connections:
+  # --------------------------------------------------------------------------
+  # MySQL - Local - Test
+  # --------------------------------------------------------------------------
+  local_mysql_test:
+    conn_type: mysql
+    description: Local MySQL (destination of the quotes test pipeline)
+    host: ${LOCAL_MYSQL_DB_HOST:-mysql}
+    port: ${MYSQL_DB_PORT:-3306}
+    login: ${LOCAL_MYSQL_DB_USERNAME}
+    password: ${LOCAL_MYSQL_DB_PASSWORD}
+    database: ${LOCAL_MYSQL_DB_NAME}
+    read_timeout: 300 # s - a read waiting longer than this is cut off
+    create_database: true # test database - created if missing (never on shared databases)
+    connect_timeout: 30 # s - giving up on reaching the server
+    charset: utf8mb4
+
+  # --------------------------------------------------------------------------
+  # MySQL - SC - AMTDB
+  # --------------------------------------------------------------------------
+  sc_mysql_amtdb:
+    conn_type: mysql
+    description: AMT database (source of etl_amtdb_*)
+    host: ${MYSQL_AMT_DB_HOST}
+    port: ${MYSQL_DB_PORT:-3306}
+    login: ${MYSQL_AMT_DB_USER}
+    password: ${MYSQL_AMT_DB_PASSWORD}
+    database: ${MYSQL_AMT_DB_NAME}
+    read_timeout: 300 # s - a read waiting longer than this is cut off
+    connect_timeout: 30 # s - giving up on reaching the server
+    charset: utf8mb4
+
+  # --------------------------------------------------------------------------
+  # Postgres - local - test
+  # --------------------------------------------------------------------------
+  local_postgres:
+    conn_type: postgres
+    description: Local Postgres (destination of the quotes test pipeline)
+    host: ${LOCAL_POSTGRES_DB_HOST}
+    port: ${POSTGRES_DB_PORT:-5432}
+    login: ${LOCAL_POSTGRES_DB_USER}
+    password: ${LOCAL_POSTGRES_DB_PASSWORD}
+    database: ${LOCAL_POSTGRES_DB_NAME}
+    statement_timeout: 300000 # ms - 5 min per statement
+    create_database: true # local server - a pipeline's database is created if missing (e.g. quotes_test)
+    connect_timeout: 30 # s - giving up on reaching the server
+    sslmode: prefer # TLS when the server offers it - require / verify-full to insist
+
+  # --------------------------------------------------------------------------
+  # Postgres - Airflow's metadata DB (watermark store)
+  # --------------------------------------------------------------------------
+  # Whichever metadata DB this environment runs on: AIRFLOW_DB_* are set by the compose
+  # environment file (dev.yml: the local postgres container, prod.yml: RDS), not by .env,
+  # so the watermarks always sit beside Airflow's own tables.
+  airflow_metadata_db:
+    conn_type: postgres
+    description: Airflow's metadata DB - also the watermark store (sync state, include/sync/state.py)
+    host: ${AIRFLOW_DB_HOST}
+    port: ${AIRFLOW_DB_PORT}
+    login: ${AIRFLOW_DB_USER}
+    password: ${AIRFLOW_DB_PASSWORD}
+    database: ${AIRFLOW_DB_NAME}
+    statement_timeout: 60000 # ms - watermark reads and writes are tiny
+    connect_timeout: 30 # s - giving up on reaching the server
+    sslmode: ${AIRFLOW_DB_SSLMODE} # prefer in dev, require in prod - set with the rest of AIRFLOW_DB_*
+
+  # --------------------------------------------------------------------------
+  # Postgres - SC - Reporting Service
+  # --------------------------------------------------------------------------
+  sc_postgres_reporting_service:
+    conn_type: postgres
+    description: reporting-service database (destination of amtdb, jira, fma)
+    host: ${SC_REPORTING_SERVICE_PG_DB_HOST}
+    port: ${POSTGRES_DB_PORT:-5432}
+    login: ${SC_REPORTING_SERVICE_PG_DB_USER}
+    password: ${SC_REPORTING_SERVICE_PG_DB_PASSWORD}
+    database: ${SC_REPORTING_SERVICE_PG_DB_NAME}
+    statement_timeout: 300000 # ms - 5 min per statement
+    connect_timeout: 30 # s - giving up on reaching the server
+    sslmode: prefer # TLS when the server offers it - require / verify-full to insist
+
+  # --------------------------------------------------------------------------
+  # Postgres - SC - sunculture_ep
+  # --------------------------------------------------------------------------
+  sc_postgres_sunculture_ep:
+    conn_type: postgres
+    description: FMA / sunculture_ep database (source of etl_sunculture_ep_*)
+    host: ${SC_EP_PG_DB_HOST}
+    port: ${POSTGRES_DB_PORT:-5432}
+    login: ${SC_EP_PG_DB_USER}
+    password: ${SC_EP_PG_DB_PASSWORD}
+    database: ${SC_EP_PG_DB_NAME}
+    statement_timeout: 300000 # ms
+    connect_timeout: 30 # s - giving up on reaching the server
+    sslmode: prefer # TLS when the server offers it - require / verify-full to insist
+
+  # --------------------------------------------------------------------------
+  # ClickHouse
+  # --------------------------------------------------------------------------
+  sc_clickhouse_cloud:
+    conn_type: clickhouse
+    description: ClickHouse Cloud (destination of amtdb, ccs)
+    host: ${SC_CLICKHOUSE_CLOUD_HOST}
+    port: ${SC_CLICKHOUSE_CLOUD_PORT:-8443} # 8443 = TLS - goes with secure: true
+    login: ${SC_CLICKHOUSE_CLOUD_USER}
+    password: ${SC_CLICKHOUSE_CLOUD_PASSWORD}
+    send_receive_timeout: 300 # s - per query, sending and reading
+    connect_timeout: 30 # s - giving up on reaching the server
+    secure: true # TLS - ClickHouse Cloud (port 8443)
+    database: default # Only where create_database runs - every pipeline must name its own (destination.database)
+
+  # --------------------------------------------------------------------------
+  # APIs - Jira
+  # --------------------------------------------------------------------------
+  sc_jira_api:
+    conn_type: http
+    description: Jira Cloud - login = account email, password = API token
+    host: ${JIRA_URL}
+    login: ${JIRA_EMAIL}
+    password: ${JIRA_API_TOKEN}
+    project_keys: ${JIRA_PROJECT_KEYS} # e.g. "ABC,DEF" - or per table: source_options.project_keys
+    connect_timeout: 10 # s - reaching the API
+    read_timeout: 60 # s - waiting for one response
+
+  # --------------------------------------------------------------------------
+  # APIs - Call Center Studio
+  # --------------------------------------------------------------------------
+  sc_ccs_api:
+    conn_type: http
+    description: Call Center Studio - OAuth client credentials
+    host: https://api.callcenterstudio.com
+    login: ${CCS_CLIENT_ID}
+    password: ${CCS_CLIENT_SECRET}
+    tenant: ${CCS_TENANT}
+    connect_timeout: 10 # s - reaching the API
+    read_timeout: 60 # s - waiting for one response
+
+  # --------------------------------------------------------------------------
+  # APIs - Quotes
+  # --------------------------------------------------------------------------
+  quotes_api:
+    conn_type: http
+    description: Quotable - free public API, no auth (the end-to-end test pipelines)
+    # http, not https: api.quotable.io's certificate has been expired at times
+    host: http://api.quotable.io
+    connect_timeout: 10 # s - reaching the API
+    read_timeout: 60 # s - waiting for one response

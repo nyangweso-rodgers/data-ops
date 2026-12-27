@@ -18,22 +18,22 @@ USER airflow
 # environment is the virtualenv at /home/airflow/.local ($VIRTUAL_ENV), so `uv pip
 # install` targets it directly.
 #
-# Install Python dependencies from pyproject.toml (dataflow + [airflow] providers + [dbt]).
+# Install Python dependencies from pyproject.toml (include/ + [airflow] providers + [dbt]).
 # Copy only pyproject.toml and a stub package first so this layer stays cached until
 # dependencies change. apache-airflow is pinned to the base image's version
 # ($AIRFLOW_VERSION) so the resolver can never up/downgrade Airflow - the base image's
 # pins (Airflow's constraints) are the source of truth here, not uv.lock, which locks
-# the dataflow package for local development and tests.
-# Editable (-e): dataflow/config.py finds configs/, schemas/ and sql/ relative to
-# /opt/airflow/dataflow - a site-packages copy would not.
+# the include/ package for local development and tests.
+# Editable (-e): include/loaders/config.py finds include/configs/, include/schemas/ and
+# include/sql/ next to itself - a site-packages copy would not ship them.
 WORKDIR /opt/airflow
 COPY --chown=airflow:root pyproject.toml ./
-COPY --chown=airflow:root dataflow/__init__.py ./dataflow/__init__.py
+COPY --chown=airflow:root include/__init__.py ./include/__init__.py
 RUN uv pip install --no-cache "apache-airflow==${AIRFLOW_VERSION}" -e ".[airflow]"
 
 # dbt gets its own virtualenv: dbt-core 1.7 needs sqlparse<0.5, which would downgrade
 # apache-airflow-providers-common-sql below what the mysql/postgres providers require.
-# Only the [dbt] list from pyproject.toml is installed (not dataflow and its drivers);
+# Only the [dbt] list from pyproject.toml is installed (not include/ and its drivers);
 # `dbt` on PATH points into this venv. setuptools provides the distutils shim that
 # dbt-core 1.7 imports and Python 3.12 no longer ships.
 RUN uv venv /home/airflow/dbt-venv && \
@@ -43,8 +43,8 @@ USER root
 RUN ln -s /home/airflow/dbt-venv/bin/dbt /usr/local/bin/dbt
 USER airflow
 
-# Now copy the dataflow code (docker-compose also mounts it for local development)
-COPY --chown=airflow:root dataflow/ ./dataflow/
+# Now copy include/ - code plus configs/, schemas/, sql/ (docker-compose also mounts it for local development)
+COPY --chown=airflow:root include/ ./include/
 
 # Set entrypoint
 ENTRYPOINT ["/opt/airflow/scripts/entrypoint.sh"]

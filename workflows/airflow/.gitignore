@@ -1,0 +1,15 @@
+# workflows/airflow/.gitignore - local artefacts of this stack (self-contained: the
+# folder keeps working if extracted from the repo, whatever the root .gitignore says)
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+
+# Airflow task/scheduler logs (local bind mount; prod ships them to S3)
+logs/

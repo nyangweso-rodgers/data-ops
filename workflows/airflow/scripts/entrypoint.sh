@@ -1,13 +1,18 @@
 #!/bin/bash
 set -euo pipefail
 
-# Set core environment variables
-export AIRFLOW__CORE__SQL_ALCHEMY_CONN="postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres-db/${APACHE_AIRFLOW_POSTGRES_DB:-apache_airflow}"
-echo "Airflow SQL Alchemy connection set to: $AIRFLOW__CORE__SQL_ALCHEMY_CONN"
-echo "Using Fernet key: $AIRFLOW__CORE__FERNET_KEY"
+# Metadata DB connection comes from AIRFLOW__DATABASE__SQL_ALCHEMY_CONN (set per
+# environment in docker-compose-airflow.*.yml) - never echo it or the Fernet key.
+echo "Metadata DB: ${AIRFLOW_DB_HOST}:${AIRFLOW_DB_PORT}/${AIRFLOW_DB_NAME}, schema ${AIRFLOW_DB_SCHEMA} (ENVIRONMENT=${ENVIRONMENT:-unset})"
 
-# Run the initialization script
-/opt/airflow/scripts/init.sh
+# Only one service initializes the metadata DB (AIRFLOW_INIT_DB=true, the scheduler);
+# the others wait for it - running init.sh in parallel races on CREATE DATABASE / migrations.
+if [[ "${AIRFLOW_INIT_DB:-false}" == "true" ]]; then
+  /opt/airflow/scripts/init.sh
+else
+  echo "Waiting for the metadata DB to be initialized and migrated..."
+  airflow db check-migrations --migration-wait-timeout 600
+fi
 
 # Print startup information
 echo "Starting Airflow ${1:-} service..."

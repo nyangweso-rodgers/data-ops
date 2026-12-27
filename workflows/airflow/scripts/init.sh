@@ -1,15 +1,20 @@
 #!/bin/bash
 set -euo pipefail
 
-DB_NAME="${APACHE_AIRFLOW_POSTGRES_DB:-apache_airflow}"
-export PGPASSWORD="${POSTGRES_PASSWORD}"
+# AIRFLOW_DB_* is set per environment in docker-compose-airflow.*.yml - all required
+DB_NAME="${AIRFLOW_DB_NAME:?AIRFLOW_DB_NAME is not set}"
+DB_SCHEMA="${AIRFLOW_DB_SCHEMA:?AIRFLOW_DB_SCHEMA is not set}"  # Airflow's tables live here (search_path)
+export PGHOST="${AIRFLOW_DB_HOST:?AIRFLOW_DB_HOST is not set}"
+export PGPORT="${AIRFLOW_DB_PORT:?AIRFLOW_DB_PORT is not set}"
+export PGUSER="${AIRFLOW_DB_USER:?AIRFLOW_DB_USER is not set}"
+export PGPASSWORD="${AIRFLOW_DB_PASSWORD:?AIRFLOW_DB_PASSWORD is not set}"
 
 echo "Initializing Airflow environment..."
 
 # Wait for Postgres to be ready with retry logic
 max_retries=30
 count=0
-until psql -h postgres-db -U "${POSTGRES_USER}" -d "postgres" -c '\q' 2>/dev/null || [ "$count" -eq "$max_retries" ]; do
+until psql -d "postgres" -c '\q' 2>/dev/null || [ "$count" -eq "$max_retries" ]; do
   echo "Waiting for Postgres server to be ready... ($count/$max_retries)"
   sleep 2
   count=$((count + 1))
@@ -22,18 +27,27 @@ fi
 echo "Postgres is ready."
 
 # Create the Airflow metadata database if it doesn't exist
-if ! psql -h postgres-db -U "${POSTGRES_USER}" -d "$DB_NAME" -c '\q' 2>/dev/null; then
+if ! psql -d "$DB_NAME" -c '\q' 2>/dev/null; then
   echo "Creating database $DB_NAME..."
-  psql -h postgres-db -U "${POSTGRES_USER}" -d "postgres" -c "CREATE DATABASE $DB_NAME;" || {
+  # Re-check on failure: another container may have created it in the meantime
+  psql -d "postgres" -c "CREATE DATABASE \"$DB_NAME\";" || psql -d "$DB_NAME" -c '\q' || {
     echo "Error: Failed to create database $DB_NAME."
     exit 1
   }
 fi
 echo "Database $DB_NAME exists or was created."
 
+# Airflow's schema - Airflow doesn't create schemas itself; its connection string's search_path
+# points every Airflow table (and the sync-state table) here
+psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -c "CREATE SCHEMA IF NOT EXISTS \"$DB_SCHEMA\";" || {
+  echo "Error: Failed to create schema $DB_SCHEMA in $DB_NAME."
+  exit 1
+}
+echo "Schema $DB_NAME.$DB_SCHEMA exists or was created."
+
 # Check if Airflow database is initialized
 echo "Checking if Airflow database is initialized..."
-if ! psql -h postgres-db -U "${POSTGRES_USER}" -d "$DB_NAME" -c "SELECT 1 FROM ab_user LIMIT 1" 2>/dev/null; then
+if ! psql -d "$DB_NAME" -c "SELECT 1 FROM \"$DB_SCHEMA\".ab_user LIMIT 1" 2>/dev/null; then
   echo "Airflow database not initialized or corrupted. Running 'airflow db init'..."
   airflow db init || {
     echo "Error: Failed to initialize database with 'airflow db init'."

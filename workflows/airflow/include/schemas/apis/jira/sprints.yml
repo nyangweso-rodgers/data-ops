@@ -1,0 +1,67 @@
+_meta:
+  version: "1.1"
+  created: "2025-05-25"
+  owner: "Rodgers Nyangweso"
+  description: "Schema for Jira Sprints"
+
+source:
+  type: jira_api
+  endpoint: "/rest/agile/1.0/board/{boardId}/sprint"
+  database: "jira"
+  table: "sprints"
+  primary_key: [id]
+
+  columns:
+    id:
+      source_path: id
+      type: integer
+      nullable: true
+      active: true
+
+    name:
+      source_path: name
+      type: string
+      nullable: true
+      active: true
+
+    state:
+      source_path: state
+      type: string
+      nullable: false
+      active: true
+
+    startDate:
+      source_path: startDate
+      type: timestamp
+      nullable: true
+      active: true
+
+    endDate:
+      source_path: endDate
+      type: timestamp
+      nullable: true
+      active: true
+
+    createdDate:
+      source_path: createdDate
+      type: timestamp
+      nullable: true
+      active: true
+
+    completeDate:
+      source_path: completeDate
+      type: timestamp
+      nullable: true
+      active: true
+
+    originBoardId:
+      source_path: originBoardId
+      type: integer
+      nullable: true
+      active: true
+
+    goal:
+      source_path: goal
+      type: string
+      nullable: true
+      active: true

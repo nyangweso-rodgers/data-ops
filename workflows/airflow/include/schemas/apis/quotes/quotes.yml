@@ -1,0 +1,47 @@
+_meta:
+  version: "1.0"
+  created: "2026-12-25"
+  owner: "Rodgers Nyangweso"
+  description: >
+    Quotable API (https://github.com/lukePeavey/quotable) - GET /quotes/random, one
+    object per quote. A free public API with no auth: the pipeline used to test the
+    Airflow project end to end.
+
+# Types (quotes_api): string | integer | date ("YYYY-MM-DD") | string_list (JSON array of strings)
+source:
+  type: quotes_api
+  endpoint: "/quotes/random"
+  table: "quotes"
+  primary_key: [id]
+
+  columns:
+    id:
+      source_path: _id
+      type: string
+      nullable: false
+
+    content:
+      type: string
+      nullable: false
+
+    author:
+      type: string
+
+    author_slug:
+      source_path: authorSlug
+      type: string
+
+    length:
+      type: integer # characters in content
+
+    tags:
+      type: string_list
+      nullable: false # always a list, possibly empty (and ClickHouse arrays can't be Nullable)
+
+    date_added:
+      source_path: dateAdded
+      type: date
+
+    date_modified:
+      source_path: dateModified
+      type: date

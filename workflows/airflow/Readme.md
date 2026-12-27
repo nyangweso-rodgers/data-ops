@@ -1,239 +1,259 @@
-# Apache Airflow
+# Apache Airflow - config-driven ELT
+
+Every pipeline in this project is written as YAML, not Python. A pipeline config says where data
+comes from and where it goes. A source contract says what the data is. Airflow DAGs are generated
+from the configs.
 
 ## Table Of Contents
 
+- [Setup](#setup)
+- [How it works](#how-it-works)
+- [Adding a pipeline](#adding-a-pipeline)
+- [Pipeline configs](#pipeline-configs)
+- [Source contracts](#source-contracts)
+- [Connections](#connections)
+- [DAGs](#dags)
+- [Pipelines today](#pipelines-today)
+- [Integrating dbt with Airflow](#integrating-dbt-with-airflow)
+- [Resources and Further Reading](#resources-and-further-reading)
+
 # Setup
 
-# Integrating dbt with Airflow
+Everything runs in Docker from this folder. Variables come from the repo root's `.env` (and
+`ports.env`), which docker-compose passes to every container.
 
-- **dbt** allows you to define SQL models (e.g., tables, views) in `.sql` files, which it compiles and executes against databases like PostgreSQL. **Airflow** can trigger dbt commands (e.g., `dbt run`) using operators like `DbtRunOperator` from the `astronomer-cosmos` package or `BashOperator` for simpler setups. The `dbt/` folder will contain `dbt` project, including **models**, **configurations**, and **profiles**.
+```sh
+make dev-up-build    # build the image and start Airflow (first start initializes the metadata DB)
+make connections     # every connection: who uses it, unset variables, and a live connect check
+make dags            # the generated DAGs
+make import-errors   # anything that failed to import
+```
 
-# Creating DAGs Using Python
+Then trigger the test pipelines (`etl_quotes_api_to_postgres_local__daily_30mins`,
+`etl_quotes_api_to_mysql_local__daily_30mins`) in the UI to check the setup end to end.
 
-- **Components of DAG File**:
+| Command | What it does |
+|---|---|
+| `make test` | unit tests, locally (no Airflow needed) |
+| `make test-dags` | all tests, including DAG integrity, inside the running scheduler |
+| `make sync` / `make lock` | create the local `.venv` from `uv.lock` / re-resolve it after editing `pyproject.toml` |
+| `make build` | rebuild the image without cache |
+| `make help` | every target |
 
-  1. **Imports** (**The Building Blocks**)
+Python packages come from the `[airflow]` extra of `pyproject.toml`, which the `Dockerfile`
+installs with `uv pip install`. To add one, add it there, run `make lock`, then rebuild.
 
-     - `DAG` is the core class that defines a workflow.
-     - `PythonOperator`: Executes Python functions as tasks.
-     - `LoggingMixin`: For proper Airflow logging (better than `print()`).
-     - `PostgresHook`
-     - `days_ago`
+# How it works
 
-  2. **Default Arguments**
+```
+include/configs/<source>.yml   pipeline config: source → destination, tables, schedule, write mode
+include/schemas/...yml         source contract: columns, types, the source's key
+          │
+          ▼
+include/loaders/               validates both when the configs load → TableSpec per table
+dags/etl/etl_factory.py        one DAG per (pipeline × frequency tier), one task per table
+          │
+          ▼  (each task)
+include/sync/runner.py         extract → transforms → load, in batches; saves the watermark
+include/connectors/<system>/   client.py (connection), extract.py (source), load.py (sink)
+include/mappers/type_mapper.py source type → destination type, from explicit tables
+```
 
-     - Defines task-level defaults:
-       ```py
-        default_args = {
-          'owner': 'airflow',
-          'depends_on_past': False,
-          'email_on_failure': False,
-          'email_on_retry': False,
-          'retries': 1,
-       }
-       ```
-     - `owner`: Labels tasks as owned by `airflow`.
-     - `depends_on_past`: Tasks don’t wait for prior runs to succeed.
-     - `email_on_failure/retry`: No emails (requires SMTP setup anyway).
-     - `retries`: Tasks retry once if they fail.
+Only `include/adapters/` imports Airflow. The rest of `include/` is orchestrator-agnostic. The
+layer rules are in `include/__init__.py`.
 
-  3. **Task Functions** (**The Workers**)
+The rules that hold everywhere:
 
-     - Example:
-       ```py
-        def print_greeting():
-        print("Hello, Airflow enthusiasts!")
-       ```
-     - Each function represents a discrete unit of work.
+- **Explicit, never guessed.** Destinations, batch sizes, timeouts and source options are all
+  set in config. A missing value fails when the configs load, with a message naming what to
+  add. Nothing in code falls back to a default or caps a configured value.
+- **A broken config only breaks itself.** A block that fails validation becomes a
+  `<block>__config_error` DAG that shows the errors. Every other pipeline still loads.
+- **Tables come from the contract.** A sink creates a missing table from the contract and adds
+  new contract columns. It never drops or retypes a column. Missing Postgres schemas and BigQuery
+  datasets are created. A missing database is created only on a connection with
+  `create_database: true` (the local test connections).
+- **Every row carries `_sync_at`**, one value per run.
+- **Watermarks** for incremental tables live in the `dataflow_sync_state` table in Airflow's own
+  Postgres (`airflow_metadata_db`: the local container in dev, RDS in prod), keyed by each table's
+  state key.
 
-  4. **DAG Definition** (**The Blueprint**)
+# Adding a pipeline
 
-     - Example:
-       ```py
-        dag = DAG(
-          'dummy_dag', # Unique DAG ID
-          default_args={'start_date': days_ago(1)},
-          schedule_interval='*/5 * * * *',
-          catchup=False
-       )
-       ```
+1. **Contract.** Describe the source table or API stream in
+   `include/schemas/<system>/.../<table>.yml` (see [Source contracts](#source-contracts)).
+2. **Connections.** Add any new connection to `include/configs/_shared/connections.yml`, with
+   its variables in `.env` (see [Connections](#connections)).
+3. **Type table.** If this (source, destination) pair is new, add its type table to
+   `include/mappers/type_mapper.py`. Unmapped types fail loudly; they are never guessed.
+4. **Config block.** Add a block to the source system's file: `include/configs/<source>.yml`, or
+   `include/configs/apis/<api>.yml` for APIs.
+5. **Check.** Run `make test`, then `make dags` in the running stack.
 
-  5. **Tasks** (**The Steps**)
-     - Example:
-       ```py
-        print_greeting_task = PythonOperator(
-        task_id='print_greeting',
-        python_callable=print_greeting,
-        dag=dag
-       )
-       ```
+The quotes test pipeline is a complete example (`include/configs/apis/quotes.yml`):
 
-- **Examples DAGs For this Project**:
+```yaml
+defaults:
+  frequency_tier: daily_30mins
+  write_mode: upsert # on each table's primary_key
+  batch_size: 50
+  source_options:
+    count: 10 # quotes per run, 1-50
 
-  1. `dummy_dag`
-  2. `fetch-quote-and-sync-to-postgres-db`
+etl_quotes_api_to_postgres_local:
+  description: "Test pipeline: random Quotable quotes into the local Postgres"
+  source:
+    connector: quotes
+    conn_id: quotes_api
+  destination:
+    connector: postgres
+    conn_id: local_postgres
+    database: quotes_test
+    schema: public
+  tables:
+    - name: random                          # the API stream
+      schema_path: apis/quotes/quotes.yml   # the contract
+      destination_table: quotes
+      primary_key: [id]                     # the destination table's key
+      enabled: true                         # false = no task
+      destination_options:
+        partition_by: null                  # stated, even when unused
+```
 
-     - **Purpose**: The **DAG** checks for a quotes table in the `users` database (via `postgres_default`), creates it if missing, fetches a random quote from `api.quotable.io`, and inserts it into the table.
-     - **Schedule**: Runs daily (@daily).
-     - **Tasks**: Two sequential tasks:
-       1. `check_and_create_table`: Ensures the `quotes` table exists.
-       2. `fetch_and_insert_quote`: Fetches and stores a quote.
+# Pipeline configs
 
-## 3. Fetch and Sync Data From Postgres to ClickHouse
+- **One file per source system:** `mysql.yml`, `postgres.yml`, `apis/jira.yml`. One block per
+  (source database → destination). The block name becomes the DAG id prefix:
+  `<block>__<frequency_tier>`.
+- **Merge order:** file `defaults` → block `defaults` → table, and the most specific wins.
+  `source_options`, `destination_options` and `tags` merge key by key.
+- **Every table needs** `name`, `schema_path`, `destination_table`, `frequency_tier`,
+  `write_mode`, `batch_size`, `primary_key` and `enabled`.
+- **`enabled` is each table's on/off switch**, stated on every table and never in `defaults`:
+  `true` gives the table a task, `false` still validates it but gives it no task. When every
+  table of a `<block>__<frequency_tier>` is off, that DAG isn't created; its run history stays in
+  Airflow and comes back with it. To stop runs for a while without a config change, pause the
+  DAG in the UI.
+- **`primary_key` is the destination table's key**, stated on each table and never in
+  `defaults`: a list of contract column names, or `null` for no key. It is the upsert key and the
+  table's `PRIMARY KEY` (Postgres, MySQL), its columns are created `NOT NULL`, and it keys Kafka
+  messages. `upsert` needs one. It usually matches the contract's `source.primary_key`; when it
+  doesn't, the loader logs a warning, because rows the source keeps apart can collapse into one.
+- **Database endpoints** (MySQL, Postgres, ClickHouse) must name their `database`. It is used
+  exactly as written, never the connection's.
+- **Postgres endpoints** must also name their `schema` (a plain lowercase name). Connections
+  have no schema, so one connection serves every schema; the endpoint's schema is also the
+  session's `search_path`.
+- **Each table states its destination's shape** in `destination_options`, with `null` for a
+  feature it doesn't use. These keys are never allowed in `defaults`, so one table's layout
+  can't silently apply to another:
 
-- **Dependecies**:
-  1. `clickhouse_connect`
-     - Already installed: it's in the `[airflow]` extra of `pyproject.toml`, which the
-       `Dockerfile` installs with `uv pip install`. To add another package, add it there
-       and rebuild (`make airflow-build`); for local tests run `make -C workflows/airflow lock`.
-- Create a ClickHouse Connection in Apache Airflow UI
-  - Access the Airflow Web UI on `http://localhost:8080`
-  - Navigate to **Admin** > **Connections** and Create a New Connection by clicking the `+` button
-  - Fill the connection details:
-    - **Connection Id**: `clickhouse_default`
-    - **Connection Type**: `HTTP` (Port `8123` is a ClickHouse’s HTTP interface. Airflow’s HTTP connection type aligns with this.Note that if we use the native TCP protocol, port `9000`, you could use `Generic` or a custom type)
-    - **Host**: `clickhouse-server`
-    - **Schema**: `default`
-    - **Login**: `<clickhouse-username>`
-    - **Password**: `<clickhouse-password>`
-    - **Port**: `8123`
-    - **Extra**: Leave blank (or optionally add `{"secure": false}`)
-    - Save the Connection
+  | Destination | Keys every table states |
+  |---|---|
+  | ClickHouse | `engine`, `order_by`, `partition_by` |
+  | BigQuery | `partition_by`, `cluster_by` |
+  | Postgres, MySQL | `partition_by` (must be `null` for now: partitioned tables aren't supported yet) |
 
-# Schema-Driven Configuration
+  ```yaml
+      - name: customers
+        schema_path: mysql/amt/customers.yml
+        destination_table: customers
+        primary_key: [id]
+        enabled: true
+        destination_options:
+          engine: ReplacingMergeTree
+          order_by: [id]
+          partition_by: null
+  ```
+- **Write modes:**
+  - `append` inserts every row.
+  - `upsert` overwrites a row on the table's `primary_key`. On Postgres and MySQL it does so
+    only when the incoming row isn't older (by `incremental_key`). On ClickHouse it is an insert
+    into a `ReplacingMergeTree`, which keeps the latest row per key when it merges.
+  - `replace` reloads the table through a staging table, so readers never see it empty.
+  - BigQuery is `append`/`replace` only: pick the latest row per key at query time.
+- **Optional keys:**
+  - `incremental_key` reads only rows past the watermark.
+  - `column_naming: snake_case` converts `updatedAt` to `updated_at`.
+  - `transforms` lists row transforms (`include/transforms/README.md`).
+  - `source_options` / `destination_options` are per connector
+    (`include/connectors/README.md`).
+- **Schedules:** frequency tiers (`on_demand`, `daily_30mins`, `daily`, ...) are defined once in
+  `include/configs/_shared/schedules.yml`, in EAT.
 
-- YAML schema file (e.g., `accounts.yml`) defines source-to-target column mappings
-- Dynamic schema validation ensures data compatibility
-- Column aliasing (e.g., `parentAccountId` → `parent_account_id`)
-- **Type conversion** handled automatically
+The full format, with every key, is in the docstring of `include/loaders/config.py`.
 
-# Creating Custom Hooks
+# Source contracts
 
-1. `MySqlHook`: Wrapper around Airflow's MySQL hook with enhanced features
-2. `PostgresHook`: Custom PostgreSQL hook with advanced upsert capabilities
+A contract describes the source data only. It has no destination types, so one contract feeds
+every pipeline that reads that table. Destination types come from the type mapper.
 
-# Example Custom Hooks
+```yaml
+source:
+  type: quotes_api           # picks the type table in include/mappers/type_mapper.py
+  endpoint: "/quotes/random" # APIs only: the path this contract describes
+  primary_key: [id]          # the source's key - its columns are NOT NULL (the destination's key is the config's)
+  columns:
+    id:
+      source_path: _id       # where the value sits in the record, if not the column name
+      type: string
+      nullable: false
+    tags:
+      type: string_list
+      nullable: false
+```
 
-## 1. `postgres-hook.py`
+The config checks its contract when it loads: `incremental_key` and `primary_key` must be active
+columns, transforms must fit the column types, and every type must map to the destination.
 
-- Functionality:
+# Connections
 
-  1. **Connection Management**: Uses `psycopg2` with Airflow’s connection store (`_get_conn_params`, `get_conn`, `get_cursor`).
-  2. **Table Management**: Supports `table_exists` and `create_table_if_not_exists`.
-  3. **Query Execution**: Handles queries (`execute_query`) and bulk inserts (`insert_rows`).
-  4. **Logging**: Robust logging with configurable levels via `LOG_LEVELS`.
+Connections are not created in the Airflow UI. Every connection is defined once, in
+`include/configs/_shared/connections.yml`, with `${VAR}` references to the root `.env`. Airflow
+reads it through a secrets backend (`include/adapters/airflow_secrets.py`). Pipeline configs
+refer to connections by `conn_id`, and the config loader rejects one the registry doesn't hold.
 
-- Available **Methods**:
+The registry is the only place connection values are set: the clients have no defaults. Each
+connection type has required settings: for example, every database needs `connect_timeout`, and
+every HTTP API needs `connect_timeout` and `read_timeout`. A password must be a `${VAR}`.
 
-  1. `test_connection() -> Tuple[bool, str]`:
-
-     - **Use Case**: Verify that the database connection is working before performing operations.
-     - **When to Use**: At the start of a DAG or task to ensure connectivity, especially for critical workflows.
-     - **Example**: Check if the database is reachable before proceeding with data processing.
-
-  2. `table_exists(table_name: str, schema: str = "public") -> bool`:
-
-     - **Use Case**: Check if a table exists in the database.
-     - **When to Use**: Before creating a table or inserting data to avoid errors or redundant operations.
-     - **Example**: Ensure a target table exists before loading data.
-
-  3. `create_table_if_not_exists(table_name: str, columns: List[str], schema: str = "public") -> bool`:
-
-     - **Use Case**: Create a table with specified columns if it doesn’t already exist.
-     - **When to Use**: To set up a table for data storage in an ETL pipeline.
-     - **Example**: Create a table for storing user data if it’s not already present.
-
-  4. `execute_query(query: str, params: Optional[Union[tuple, dict]] = None) -> Union[List[Any], int]`:
-
-     - **Use Case**: Run arbitrary SQL queries, such as SELECT, UPDATE, DELETE, or custom operations.
-     - **When to Use**: For fetching data, updating records, or performing operations not covered by other methods.
-     - **Example**: Retrieve data for processing or update records based on a condition.
-
-  5. `insert_rows(table_name: str, rows: List[Dict[str, Any]], schema: str = "public") -> int`:
-     - **Use Case**: Perform bulk insertion of multiple rows into a table.
-     - **When to Use**: To load large datasets efficiently into a table.
-     - **Example**: Insert a batch of user records from an external source.
-
-## 2. `mysql_hook.py`
-
-## 3. `clickhouse_cloud_hook.py`
-
-## 4. `jira_api_hook.py`
-
-## 5. `ccs_api_hook.py`
-
-# Custom Operators
-
-- Create Custom Operators that encapsulates various tasks (e.g., schema validation, connection tests, table validation, table preparation, and data sync) into a single reusable operator.
-
-## 1. MySQLToPostgresSyncOperator
-
-- **Custom Operator**: We’ll create a `MySQLToPostgresSyncOperator` that encapsulates the tasks (**schema validation**, **connection tests**, **table validation**, **table preparation**, and **data sync**) into a single reusable operator.
-- **Configuration**: The operator will accept a `sync_key` to look up the specific configuration from `SYNC_CONFIGS`, allowing different tables to have unique settings (e.g., batch size, schema, upsert conditions).
-- **Schema Files**: The operator will use the existing `SchemaLoader` to load table-specific schemas based on the `sync_key`.
-- **Schedules**: Each DAG can use the operator with a different `schedule_interval` to handle varying sync frequencies.
-- **Flexibility**: The operator will support dynamic table names, schemas, and column mappings from the schema files and `SYNC_CONFIGS`.
-
-# Architectures
-
-## 1. Sync Customers from MySQL Database to ClickHouse
-
-- The pipeline is schedule to do the following:
-
-  1. Schema definition (YAML configuration)
-  2. Source connectivity (MySQL hook)
-  3. Target connectivity (ClickHouse hook)
-  4. Schema validation and transformation (SchemaLoader)
-  5. Orchestration (Airflow DAG)
-
-- DAG Implementation:
-  1. Schema validation
-  2. Connection testing for both source and target
-  3. Source table validation
-  4. Data fetching with incremental logic
-  5. Target table creation/validation
-  6. Data insertion
-  7. Task Dependecies
+`make connections` lists each connection, the pipelines using it and any unset variables, and
+connects to each database. Details: `include/connectors/README.md`.
 
 # DAGs
 
-# Sync Jira Projects, Issues & Sprints to Postgres
+ETL DAGs are not written by hand. `dags/etl/etl_factory.py` builds one DAG per (pipeline ×
+frequency tier) from the configs, with one TaskFlow task per table. Each DAG's Docs tab lists its
+tables, the config file and the schedule. Every database session a task opens is labelled
+`airflow:<dag_id>.<task_id>` (Postgres `application_name`, ClickHouse `client_name`, Kafka
+`client.id`), so a slow query leads straight back to its DAG and table.
 
-- **Step 1**: Create `JiraApiHook` API Hook
-  - Uses **Airflow Variables**: `jira_url`, `jira_email`, `jira_api_token`, `jira_project_keys`.
-  - `fetch_sprints` retrieves sprints for all boards associated with `project_keys`, deduplicating by sprint ID.
+The one hand-written DAG is `dags/maintenance/cleanup_airflow_logs.py` (`airflow_log_cleanup`),
+which keeps local logs bounded. See `docs/architecture.md`.
 
-## Creating the Sprint Sync DAG
+# Pipelines today
 
-- **Objective**: The DAG will:
+| DAG | Source → destination | Schedule |
+|---|---|---|
+| `etl_amtdb_to_postgres__on_demand` | AMT MySQL accounts, customers → reporting-service `amt` | manual |
+| `etl_amtdb_to_postgres__daily` | AMT MySQL products → reporting-service `amt` | daily |
+| `etl_amtdb_to_clickhouse__on_demand` | AMT MySQL customers → ClickHouse Cloud `test` | manual |
+| `etl_sunculture_ep_to_postgres__on_demand` | FMA Postgres premises → reporting-service `fma` | manual |
+| `etl_jira_to_postgres__weekdays_noon` | Jira issues, sprints → reporting-service `jira` | weekdays 12:00 EAT |
+| `etl_ccs_to_clickhouse__daily_hourly` | CCS call records → ClickHouse Cloud `ccs` | hourly, Mon-Sat |
+| `etl_quotes_api_to_postgres_local__daily_30mins` | Quotable → local Postgres `quotes_test.quotes` (test) | every 30 min |
+| `etl_quotes_api_to_mysql_local__daily_30mins` | Quotable → local MySQL `quotes_test` (test) | every 30 min |
 
-  - Fetch all sprints (active, closed, future) for projects specified in `jira_project_keys` (e.g., `BSS`,`SD`,`EE`) using `JiraApiHook.fetch_sprints`.
-  - Sync the data to the `jira.sprints` table in the `postgres_reporting_service` database, as defined in `SYNC_CONFIGS['jira_sprints_to_postgres']`.
-  - Ensure the target table exists, creating it if necessary, based on `sprints.yml`.
-  - Use bulk insertion via `PostgresHook.insert_rows` for efficiency.
-  - Handle incremental syncs using `last_sync_timestamp` and the `complete_date` field.
-  - Incorporate type checking/conversion from `JiraApiHook` (e.g., id as 123 → "123").
+# Integrating dbt with Airflow
 
-- **Schema**: Use the provided `sprints.yml` (path: `schemas/jira/jira/sprints.yml`).
-- **Hook**: Use `JiraApiHook` from `plugins/hooks/jira/v2.py`
-- **Sync Config**: Define `jira_sprints_to_postgres` in `SYNC_CONFIGS` with source (`Jira`) and target (`PostgreSQL`) details.
-- **Incremental Sync**: Filter sprints by `complete_date` using a stored `last_sync_timestamp`.
-- **Table Management**: Create or update the PostgreSQL table based on the schema’s targets.postgres.
-- **Utilities**:
-
-  1. `SchemaLoader.load_schema` to load `sprints.yml`
-  2. `add_sync_time` to add `sync_time` to records (assumed to append `datetime.now()`).
-  3. `PostgresHook` for database operations.
-
-- **Constants**: Use `DEFAULT_ARGS`, `CONNECTION_IDS`, and `LOG_LEVELS` from `constants.py`.
-
-## Weather Data ETL Pipeline
-
-- Build a weather ETL Pipeline that extracts weather data from the [weatherapi](https://www.weatherapi.com/), transforms the data with Python, and load the data into a Postgres SQL Database.
-- To extract data from [weatherapi](https://www.weatherapi.com/), you will need to follow these steps:
-  1. Register on the [weatherapi website](https://www.weatherapi.com/signup.aspx) and navigate to your dashboard after registering.
-  2. Once you are on your dashboard, go to your API Key section, and copy the API Key.
+dbt projects live in `dbt/` (models, configurations and `profiles.yml`). **No DAG runs them
+yet.** When one does, the options are `astronomer-cosmos`, which renders a dbt project as Airflow
+tasks, or a `BashOperator` running `dbt run`. Either would be a hand-written DAG in its own
+folder, `dags/dbt/`, beside `dags/etl/` and `dags/maintenance/`.
 
 # Resources and Further Reading
 
-1. [StackAbuse - Running Airflow Locally with Docker: A Technical Guide](https://stackabuse.com/running-airflow-locally-with-docker-a-technical-guide/?ref=dailydev)
+1. `include/connectors/README.md`: connectors, connection settings, source options, write modes
+2. `include/transforms/README.md`: row transforms (hashing, masking, filters)
+3. `docs/architecture.md`: logging
+4. [StackAbuse - Running Airflow Locally with Docker: A Technical Guide](https://stackabuse.com/running-airflow-locally-with-docker-a-technical-guide/?ref=dailydev)

@@ -1,0 +1,42 @@
+_meta:
+  version: "1.1" # Schema version (for breaking changes)
+  created: "2025-05-17" # ISO 8601 format (YYYY-MM-DD)
+  owner: "Rodgers Nyangweso"
+  description: "Customer Data Product"
+
+source:
+  type: mysql
+  database: "amt"
+  table: "customers"
+  primary_key: [id]
+
+  columns:
+    id:
+      type: int
+      nullable: false
+      active: true
+
+    name:
+      type: varchar(255)
+      nullable: true
+      active: true
+
+    createdBy:
+      type: int
+      nullable: true
+      active: true
+
+    updatedBy:
+      type: int
+      nullable: true
+      active: true
+
+    createdAt:
+      type: datetime
+      nullable: true
+      active: true
+
+    updatedAt:
+      type: datetime
+      nullable: true
+      active: true

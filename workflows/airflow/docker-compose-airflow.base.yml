@@ -1,13 +1,13 @@
 # workflows/airflow/docker-compose-airflow.base.yml
 # Base Airflow configuration - shared across all environments
 #
-# The metadata DB defaults to the local postgres container so this file also
-# works on its own (the root docker-compose.yml extends it). prod.yml overrides
-# the AIRFLOW_DB_* values.
+# Not run on its own: it has no metadata DB. Each environment file extends these
+# services and sets the AIRFLOW_DB_* values - dev.yml the local postgres container,
+# prod.yml RDS. The root docker-compose.yml extends dev.yml.
 #
 # Usage:
-#   Dev:  make airflow-dev-up   (= docker-compose -p data-ops --env-file ../../.env --env-file ../../ports.env -f docker-compose-airflow.base.yml -f docker-compose-airflow.dev.yml up -d)
-#   Prod: make airflow-prod-up  (= docker-compose -p data-ops --env-file ../../.env --env-file ../../ports.env -f docker-compose-airflow.base.yml -f docker-compose-airflow.prod.yml up -d)
+#   Dev:  make airflow-dev-up   (= docker-compose -p data-ops --env-file ../../.env --env-file ../../ports.env -f docker-compose-airflow.dev.yml up -d)
+#   Prod: make airflow-prod-up  (= docker-compose -p data-ops --env-file ../../.env --env-file ../../ports.env -f docker-compose-airflow.prod.yml up -d)
 
 x-airflow-common: &airflow-common
   build:
@@ -18,31 +18,35 @@ x-airflow-common: &airflow-common
   env_file:
     - ../../.env
   environment: &airflow-common-env
-    # Metadata DB - AIRFLOW_DB_* is used by scripts/init.sh (psql), the
-    # connection string by Airflow itself. Override both together.
-    AIRFLOW_DB_HOST: ${LOCAL_PG_DB_HOST:-postgres}
-    AIRFLOW_DB_PORT: ${LOCAL_PG_DB_PORT:-5432}
-    AIRFLOW_DB_USER: ${LOCAL_PG_DB_USER}
-    AIRFLOW_DB_PASSWORD: ${LOCAL_PG_DB_PASSWORD}
-    AIRFLOW_DB_NAME: ${APACHE_AIRFLOW_POSTGRES_DB:-apache_airflow}
-    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${LOCAL_PG_DB_USER}:${LOCAL_PG_DB_PASSWORD}@${LOCAL_PG_DB_HOST:-postgres}:${LOCAL_PG_DB_PORT:-5432}/${APACHE_AIRFLOW_POSTGRES_DB:-apache_airflow}
+    # Metadata DB: set per environment (AIRFLOW_DB_* and the connection string) in dev.yml / prod.yml
     # Core settings
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY}
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.session,airflow.api.auth.backend.basic_auth
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
-    # Code layout (see Readme): dataflow/ is importable via /opt/airflow
+    # Logging: Airflow's defaults + per-package levels (config/log_config.py)
+    AIRFLOW__LOGGING__LOGGING_CONFIG_CLASS: log_config.LOGGING_CONFIG
+    # UI auth from the versioned file (otherwise Airflow generates one inside the container).
+    # config/airflow_local_settings.py (cluster policies) needs no setting - it's found on sys.path.
+    AIRFLOW__WEBSERVER__CONFIG_FILE: /opt/airflow/config/webserver_config.py
+    DATAFLOW_LOG_LEVEL: ${DATAFLOW_LOG_LEVEL:-INFO}
+    THIRD_PARTY_LOG_LEVEL: ${THIRD_PARTY_LOG_LEVEL:-WARNING}
+    # Secret key for the hash_columns transform (include/transforms/) - set it in .env, never in YAML.
+    # Changing it changes every hash: joins across old and new rows stop matching.
+    PII_HASH_SALT: ${PII_HASH_SALT:-}
+    # Code layout (see Readme): include/ is importable via /opt/airflow
     PYTHONPATH: /opt/airflow/plugins:/opt/airflow
-    CONFIGS_DIR: /opt/airflow/configs/sync_configs
+    # Connections come from include/configs/_shared/connections.yml - its ${VAR}s are read from the
+    # environment, which env_file (../../.env) fills. Add a connection there, not here.
+    # Lookup order: this backend → AIRFLOW_CONN_* env vars → the metadata DB (UI-created connections).
+    AIRFLOW__SECRETS__BACKEND: include.adapters.airflow_secrets.RegistrySecretsBackend
   volumes:
     - ./dags:/opt/airflow/dags
     - ./logs:/opt/airflow/logs
     - ./plugins:/opt/airflow/plugins
-    - ./configs:/opt/airflow/configs
-    - ./schemas:/opt/airflow/schemas
-    - ./sql:/opt/airflow/sql
-    - ./dataflow:/opt/airflow/dataflow
+    - ./include:/opt/airflow/include # code + configs/, schemas/, sql/
+    - ./config:/opt/airflow/config
   networks:
     - data-ops-network
 

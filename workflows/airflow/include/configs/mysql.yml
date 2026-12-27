@@ -1,0 +1,91 @@
+# ============================================================================
+# MySQL - every pipeline reading from a MySQL database, one block per (database → destination)
+# ============================================================================
+
+# Every table of every block below; a block's defaults (then the table) override these
+defaults:
+  write_mode: upsert # on each table's primary_key
+  incremental_key: updatedAt # contract (source) column name
+  column_naming: snake_case # updatedAt → updated_at: Postgres folds unquoted names to lowercase, so camelCase would need quoting in every query
+  batch_size: 5000
+
+# ----------------------------------------------------------------------------
+# AMT DB → reporting-service (schema amt)
+# ----------------------------------------------------------------------------
+etl_amtdb_to_postgres:
+  description: "AMT accounts, customers and products for reporting-service"
+
+  source:
+    connector: mysql
+    conn_id: sc_mysql_amtdb
+    database: amtdb
+
+  destination:
+    connector: postgres
+    conn_id: sc_postgres_reporting_service
+    database: reporting-service
+    schema: amt
+
+  defaults:
+    frequency_tier: on_demand # Manual runs only - set a tier when this should run on a schedule
+
+  tables:
+    - name: accounts
+      schema_path: mysql/amt/accounts.yml
+      destination_table: accounts
+      primary_key: [id] # the destination table's key - as the contract's source.primary_key
+      enabled: true # false = no task; when every table of a DAG is off, no DAG
+      destination_options:
+        partition_by: null # not partitioned (Postgres/MySQL tables aren't, yet)
+
+    - name: customers
+      schema_path: mysql/amt/customers.yml
+      destination_table: customers
+      primary_key: [id] # the destination table's key - as the contract's source.primary_key
+      enabled: true # false = no task; when every table of a DAG is off, no DAG
+      destination_options:
+        partition_by: null # not partitioned (Postgres/MySQL tables aren't, yet)
+
+    - name: products
+      schema_path: mysql/amt/products.yml
+      destination_table: products
+      primary_key: [id] # the destination table's key - as the contract's source.primary_key
+      enabled: true # false = no task; when every table of a DAG is off, no DAG
+      frequency_tier: daily
+      destination_options:
+        partition_by: null # not partitioned (Postgres/MySQL tables aren't, yet)
+
+# ----------------------------------------------------------------------------
+# AMT DB → ClickHouse Cloud (database test)
+# ----------------------------------------------------------------------------
+etl_amtdb_to_clickhouse:
+  description: "AMT customers for ClickHouse Cloud"
+
+  source:
+    connector: mysql
+    conn_id: sc_mysql_amtdb
+    database: amtdb
+
+  destination:
+    connector: clickhouse
+    conn_id: sc_clickhouse_cloud
+    database: test
+
+  defaults:
+    frequency_tier: on_demand # Manual runs only - set a tier when this should run on a schedule
+
+  tables:
+    - name: customers
+      schema_path: mysql/amt/customers.yml
+      destination_table: customers
+      primary_key: [id] # the destination table's key - as the contract's source.primary_key
+      enabled: true # false = no task; when every table of a DAG is off, no DAG
+      # upsert = INSERT into ReplacingMergeTree - collapses on ORDER BY (id)
+      destination_options:
+        # No version column: updated_at is nullable in the contract, and a version column
+        # can't be. Without one the last inserted row wins - rows are read in updatedAt order.
+        engine: ReplacingMergeTree
+        order_by: [id]
+        # No monthly partition: ReplacingMergeTree only collapses rows within a partition,
+        # so partitioning by updated_at would keep both versions of a customer updated in a later month.
+        partition_by: null
