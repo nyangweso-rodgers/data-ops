@@ -1,0 +1,71 @@
+_meta:
+  version: "2.0"
+  created: "2025-06-07"
+  owner: "Rodgers Nyangweso"
+  description: >
+    Call Records Data Product - CCS (Call Center Studio) GET /v3/calls, list
+    call_details_list: one row per call. Dates are "YYYY-MM-DD HH:MM:SS[.ffffff]",
+    no offset. Flags arrive as 0/1.
+
+# Types (ccs_api): string | integer | flag (0/1) | datetime (no offset)
+source:
+  type: ccs_api
+  endpoint: "/v3/calls"
+  database: "ccs"
+  table: "call_records"
+  primary_key: [call_key]
+
+  columns:
+    call_key:
+      type: string
+      nullable: false
+    call_id:
+      type: string
+      nullable: false
+
+    # Outcome
+    is_answered: {type: flag}
+    is_assigned: {type: flag}
+    is_abandoned: {type: flag}
+    is_short_call: {type: flag}
+    status: {type: string}
+    disposition: {type: string}
+    wrapup_code: {type: string}
+    hangup_cause: {type: string}
+    answered_by: {type: string}
+    local_release: {type: flag}
+    transferred: {type: flag}
+    attendant_overflow: {type: flag}
+
+    # Timeline
+    queue_date: {type: datetime}
+    call_date: {type: datetime} # incremental key
+    talk_date: {type: datetime}
+    hangup_date: {type: datetime}
+    wait_duration: {type: integer}
+    duration: {type: integer}
+    hold_duration: {type: integer}
+
+    # Parties and routing
+    caller_id: {type: string}
+    called_number: {type: string}
+    queue_name: {type: string}
+    is_inbound: {type: flag}
+    agent_name: {type: string}
+    agent_email: {type: string}
+    unique_id: {type: string}
+    source_tenant: {type: string}
+    campaign_name: {type: string}
+    channel: {type: string}
+    is_click2call: {type: flag}
+    is_ivr_click2call: {type: flag}
+    black_list: {type: flag}
+
+    # Voicemail and CSAT
+    has_voicemail: {type: flag}
+    voicemail_duration: {type: integer}
+    has_csat: {type: flag}
+    csat: {type: flag}
+    csat_score: {type: integer}
+    csat_completed: {type: flag}
+    csat_answers: {type: string}

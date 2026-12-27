@@ -1,20 +1,37 @@
 # workflows/airflow/docker-compose-airflow.dev.yml
-# Development override
+# Development - each service extends docker-compose-airflow.base.yml, plus the local metadata DB
 #
 # Prerequisites:
-#   - Postgres ($LOCAL_PG_DB_HOST, default "postgres") must be running
+#   - The local postgres container ($LOCAL_POSTGRES_DB_HOST) must be running
+#   - LOCAL_POSTGRES_DB_* and POSTGRES_DB_PORT set in ../../.env - compose refuses to start without them
 #   - Network must exist: docker network create data-ops-network
 #
 # Usage:
 #   make airflow-dev-up
-#   (= docker-compose --env-file ../../.env --env-file ../../ports.env -f docker-compose-airflow.base.yml -f docker-compose-airflow.dev.yml up -d)
+#   (= docker-compose -p data-ops --env-file ../../.env --env-file ../../ports.env -f docker-compose-airflow.dev.yml up -d)
+#   The root docker-compose.yml extends these services too.
 
 x-airflow-dev-env: &airflow-dev-env
   ENVIRONMENT: dev
+  # Metadata DB - the local postgres container's shared database, with Airflow in its own schema.
+  # AIRFLOW_DB_* is read by scripts/init.sh (psql: creates the schema) and by the airflow_metadata_db
+  # connection (watermarks, include/configs/_shared/connections.yml); the connection string by
+  # Airflow itself - its search_path puts every Airflow table in the schema. Keep them in step.
+  AIRFLOW_DB_HOST: ${LOCAL_POSTGRES_DB_HOST:?set in .env}
+  AIRFLOW_DB_PORT: ${POSTGRES_DB_PORT:?set in .env}
+  AIRFLOW_DB_USER: ${LOCAL_POSTGRES_DB_USER:?set in .env}
+  AIRFLOW_DB_PASSWORD: ${LOCAL_POSTGRES_DB_PASSWORD:?set in .env}
+  AIRFLOW_DB_NAME: ${LOCAL_POSTGRES_DB_NAME:?set in .env}
+  AIRFLOW_DB_SCHEMA: airflow # = airflow_metadata_db's schema in connections.yml
+  AIRFLOW_DB_SSLMODE: prefer # TLS when the server offers it
+  AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${LOCAL_POSTGRES_DB_USER}:${LOCAL_POSTGRES_DB_PASSWORD}@${LOCAL_POSTGRES_DB_HOST}:${POSTGRES_DB_PORT}/${LOCAL_POSTGRES_DB_NAME}?sslmode=prefer&options=-csearch_path%3Dairflow
+  
+  # Runtime
   AIRFLOW__LOGGING__LOGGING_LEVEL: INFO # DEBUG is very noisy in Airflow; switch only when needed
   AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "30" # pick up new DAG files quickly
   AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
   AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "true"
+  
   # Local logs/ is kept bounded by the hourly airflow_log_cleanup DAG: files older than
   # RETENTION_DAYS go, then oldest-first until under 80% of MAX_SIZE_MB
   AIRFLOW_LOG_MAX_SIZE_MB: ${AIRFLOW_LOG_MAX_SIZE_MB:-1024}
@@ -22,10 +39,20 @@ x-airflow-dev-env: &airflow-dev-env
 
 services:
   airflow-webserver:
-    environment: *airflow-dev-env
+    extends:
+      file: docker-compose-airflow.base.yml
+      service: airflow-webserver
+    environment: *airflow-dev-env # merged key by key into base's environment
     # Note: Can't use depends_on with health check across compose files
     restart: "no" # No auto-restart for easier debugging
 
   airflow-scheduler:
+    extends:
+      file: docker-compose-airflow.base.yml
+      service: airflow-scheduler
     environment: *airflow-dev-env
     restart: "no"
+
+networks:
+  data-ops-network:
+    external: true

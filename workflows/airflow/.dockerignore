@@ -1,4 +1,4 @@
-# Keep the build context small - only pyproject.toml, dataflow/ and scripts/ are COPY'd;
+# Keep the build context small - only pyproject.toml, include/ and scripts/ are COPY'd;
 # everything else is mounted by docker-compose
 logs/
 dag_generated_configs/

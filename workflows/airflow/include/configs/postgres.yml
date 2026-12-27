@@ -1,0 +1,39 @@
+# ============================================================================
+# PostgreSQL - every pipeline reading from a Postgres database, one block per (database → destination)
+# ============================================================================
+
+# Every table of every block below; a block's defaults (then the table) override these
+defaults:
+  write_mode: upsert # on each table's primary_key
+  incremental_key: updated_at
+  batch_size: 5000
+
+# ----------------------------------------------------------------------------
+# FMA (sunculture_ep) → reporting-service (schema fma)
+# ----------------------------------------------------------------------------
+etl_sunculture_ep_to_postgres:
+  description: "FMA premises for reporting-service"
+
+  source:
+    connector: postgres
+    conn_id: sc_postgres_sunculture_ep
+    database: sunculture_ep
+    schema: public
+
+  destination:
+    connector: postgres
+    conn_id: sc_postgres_reporting_service
+    database: reporting-service
+    schema: fma
+
+  defaults:
+    frequency_tier: on_demand # Manual runs only - set a tier when this should run on a schedule
+
+  tables:
+    - name: premises
+      schema_path: postgres/sunculture_ep/premises.yml
+      destination_table: premises
+      primary_key: [id] # the destination table's key - as the contract's source.primary_key
+      enabled: true # false = no task; when every table of a DAG is off, no DAG
+      destination_options:
+        partition_by: null # not partitioned (Postgres/MySQL tables aren't, yet)

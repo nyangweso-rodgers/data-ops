@@ -1,0 +1,63 @@
+# ============================================================================
+# Quotable API - the end-to-end test pipelines (free public API, no auth)
+# One contract (schemas/apis/quotes/quotes.yml) feeds both local test databases.
+# For APIs, a table's `name` is the stream (endpoint).
+# ============================================================================
+
+# Every table of every block below; a block's defaults (then the table) override these
+defaults:
+  frequency_tier: daily_30mins
+  write_mode: upsert # on the table's primary_key (id): one row per quote - the table grows as new quotes come up
+  batch_size: 50 # rows per write - at least count, so a run is one batch
+  source_options:
+    count: 10 # quotes per run, 1-50
+
+# ----------------------------------------------------------------------------
+# Quotable → local Postgres (database quotes_test, schema quotes)
+# ----------------------------------------------------------------------------
+etl_quotes_api_to_postgres_local:
+  description: "Test pipeline: random Quotable quotes into the local Postgres"
+
+  source:
+    connector: quotes
+    conn_id: quotes_api # Every conn_id is defined in _shared/connections.yml
+
+  destination:
+    connector: postgres
+    conn_id: local_postgres
+    database: local_postgres #Todo: Created on first run (the connection has create_database: true)
+    schema: public
+
+  tables:
+    - name: random
+      schema_path: apis/quotes/quotes.yml
+      destination_table: quotes
+      primary_key: [id] # the destination table's key - as the contract's source.primary_key
+      enabled: true # false = no task; when every table of a DAG is off, no DAG
+      destination_options:
+        partition_by: null # not partitioned (Postgres/MySQL tables aren't, yet)
+
+# ----------------------------------------------------------------------------
+# Quotable → local MySQL (database local_mysql)
+# id is varchar(255) there (MySQL can't key a TEXT column), tags a JSON array.
+# ----------------------------------------------------------------------------
+etl_quotes_api_to_mysql_local:
+  description: "Test pipeline: random Quotable quotes into the local MySQL"
+
+  source:
+    connector: quotes
+    conn_id: quotes_api
+
+  destination:
+    connector: mysql
+    conn_id: local_mysql_test
+    database: test #Todo: Created on first run (the connection has create_database: true)
+
+  tables:
+    - name: random
+      schema_path: apis/quotes/quotes.yml
+      destination_table: quotes
+      primary_key: [id] # the destination table's key - as the contract's source.primary_key
+      enabled: false # off until mysql_user is granted access to quotes_test
+      destination_options:
+        partition_by: null # not partitioned (Postgres/MySQL tables aren't, yet)

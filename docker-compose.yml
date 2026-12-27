@@ -141,12 +141,12 @@ services:
   # ============================================================================
   airflow-webserver:
     extends:
-      file: workflows/airflow/docker-compose-airflow.base.yml
+      file: workflows/airflow/docker-compose-airflow.dev.yml # base has no metadata DB
       service: airflow-webserver
 
   airflow-scheduler:
     extends:
-      file: workflows/airflow/docker-compose-airflow.base.yml
+      file: workflows/airflow/docker-compose-airflow.dev.yml # base has no metadata DB
       service: airflow-scheduler
 
   # ============================================================================

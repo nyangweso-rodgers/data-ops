@@ -1,0 +1,191 @@
+# include/connectors/base.py
+"""
+Source / sink interfaces - every connector implements one or both.
+
+Layout - one package per system, split by responsibility:
+    include/connectors/<system>/client.py   - establishes and manages connectivity
+    include/connectors/<system>/extract.py  - SourceConnector: reads from the system
+    include/connectors/<system>/load.py     - SinkConnector: writes into the system
+APIs share include/connectors/apis/{client,extract}.py (HTTP session, retries,
+JSON → row) and live under include/connectors/apis/<api>/.
+
+DESIGN PRINCIPLES (same as the Dagster connectors):
+- Pure Python - rows are List[Dict[str, Any]], no pandas
+- Streaming-first - read() yields batches, never the full table
+- Orchestrator-agnostic - connectors get ConnParams, never an Airflow/Dagster object
+
+Row keys:
+- read() yields rows keyed by SOURCE column names (the keys of schema source.columns)
+- write() receives rows keyed by TARGET column names (schema targets.<sink>.columns)
+The runner (include/sync/runner.py) does the renaming in between.
+"""
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from typing import Any, Dict, Iterator, List, Literal, Optional
+
+from include.loaders.schema import SourceColumn, TableSchema
+
+Row = Dict[str, Any]
+WriteMode = Literal["append", "upsert", "replace"]
+
+
+class ConnectorError(Exception):
+    """Raised for connector configuration or runtime failures"""
+
+
+FIELDS = ("host", "port", "login", "password", "database")
+
+# How a session names itself (Postgres application_name, ClickHouse client_name, Kafka client.id)
+# when no session_label is given, e.g. make connections. The project's name - code, not config.
+APP_NAME = "dataflow"
+
+
+@dataclass(frozen=True)
+class ConnParams:
+    """
+    Connection details, resolved by the orchestrator (e.g. from an Airflow Connection).
+    Every value comes from include/configs/_shared/connections.yml - connectors read the ones
+    they need with require(), never with a default of their own.
+    """
+    host: Optional[str] = None
+    port: Optional[int] = None
+    login: Optional[str] = None
+    password: Optional[str] = field(default=None, repr=False)
+    database: Optional[str] = None
+    extra: Dict[str, Any] = field(default_factory=dict)
+    conn_id: Optional[str] = None  # For messages
+    # Who is connecting - set per task by the orchestrator (adapters/airflow.py: the dag_id and
+    # task), not connection config. Shown in the database's session views and query logs.
+    session_label: Optional[str] = None
+
+    def label(self, max_bytes: Optional[int] = None) -> str:
+        """session_label (else APP_NAME), cut from the front to max_bytes so the task name survives"""
+        label = self.session_label or APP_NAME
+        if max_bytes is not None and len(label.encode()) > max_bytes:
+            label = "~" + label.encode()[-(max_bytes - 1):].decode(errors="ignore")
+        return label
+
+    def require(self, name: str) -> Any:
+        """A field (host, port, ...) or setting (extra) the connector can't work without - missing fails loudly"""
+        value = getattr(self, name) if name in FIELDS else self.extra.get(name)
+        if value is None or value == "":
+            raise ConnectorError(f"connection {self.conn_id or '(unnamed)'} has no {name} - set it in "
+                                 "include/configs/_shared/connections.yml")
+        return value
+
+
+@dataclass(frozen=True)
+class Endpoint:
+    """Where to read from / write to - built from a table spec's source or sink block"""
+    database: Optional[str]
+    schema: Optional[str]
+    table: str
+    query: Optional[str] = None  # SQL text (already read from include/sql/), replaces `table` for reads
+    options: Dict[str, Any] = field(default_factory=dict)  # source_options / destination_options
+    # Upsert sinks: overwrite an existing row only when the incoming value of this (destination)
+    # column is >= the stored one, or either is NULL - a re-read never puts an older copy back.
+    # The runner sets it to the incremental_key; None = plain upsert.
+    version_column: Optional[str] = None
+
+    def require_option(self, name: str, connector: str) -> Any:
+        """
+        A source option the connector can't work without - set in the pipeline config's
+        source_options, never defaulted here. include/loaders/config.py (SOURCE_OPTION_RULES)
+        rejects a config without it; this is the backstop for connectors used outside it.
+        """
+        value = self.options.get(name)
+        if value is None or value == "":
+            raise ConnectorError(f"{connector} {self.table or '(query)'!r}: source_options.{name} is required - "
+                                 "set it in the pipeline config")
+        return value
+
+
+def require_database(endpoint: Endpoint, connector: str, side: str) -> str:
+    """
+    The pipeline's database - named in its config (source/destination.database), never the
+    connection's by default. include/loaders/config.py rejects a config without one; this is the
+    backstop for connectors used outside it.
+    """
+    if not endpoint.database:
+        raise ConnectorError(f"{connector} {side} {endpoint.table or '(query)'!r} names no database - "
+                             f"set {side}.database in the pipeline config")
+    return endpoint.database
+
+
+def newer_or_same(stored: str, incoming: str) -> str:
+    """SQL condition for version_column: overwrite unless the incoming row is older (NULL → overwrite)"""
+    return f"({stored} IS NULL OR {incoming} IS NULL OR {incoming} >= {stored})"
+
+
+def check_version_column(endpoint: "Endpoint", columns: List[str], mode: str) -> Optional[str]:
+    """The endpoint's version_column for an upsert (None otherwise) - must be a destination column"""
+    if mode != "upsert" or not endpoint.version_column:
+        return None
+    if endpoint.version_column not in columns:
+        raise ConnectorError(f"version column {endpoint.version_column!r} is not a destination column: {columns}")
+    return endpoint.version_column
+
+
+@dataclass(frozen=True)
+class ReadRequest:
+    endpoint: Endpoint
+    columns: List[SourceColumn]
+    batch_size: int  # The table's batch_size from the pipeline config
+    incremental_key: Optional[str] = None  # Source column name
+    last_value: Any = None  # None = full read
+    inclusive: bool = True  # >= (safe with upserts) vs > (append)
+    api_endpoint: Optional[str] = None  # API contracts' source.endpoint - API sources check it against the stream
+
+
+class SourceConnector(ABC):
+    def __init__(self, conn: ConnParams):
+        self.conn = conn
+
+    @abstractmethod
+    def read(self, request: ReadRequest) -> Iterator[List[Row]]:
+        """Yield batches of rows keyed by source column name"""
+
+    def commit(self) -> None:  # noqa: B027 - optional hook, no-op by default
+        """
+        Called once, only after the sink finalized successfully. Sources that track
+        their own position (Kafka consumer-group offsets) acknowledge it here, so a
+        failed run re-reads instead of skipping data. Watermark-based sources don't need it.
+        """
+
+    def close(self) -> None:  # noqa: B027 - optional hook, no-op by default
+        """Release resources - must be idempotent"""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+
+class SinkConnector(ABC):
+    def __init__(self, conn: ConnParams):
+        self.conn = conn
+
+    @abstractmethod
+    def prepare(self, endpoint: Endpoint, schema: TableSchema, mode: WriteMode, primary_key: List[str]) -> None:
+        """Create/evolve the destination table and set up the write (e.g. a staging table for replace)"""
+
+    @abstractmethod
+    def write(self, rows: List[Row]) -> int:
+        """Write one batch keyed by target column name; return rows written"""
+
+    @abstractmethod
+    def finalize(self, success: bool) -> None:
+        """Publish (replace: swap staging in) or clean up after a failure"""
+
+    def close(self) -> None:  # noqa: B027 - optional hook, no-op by default
+        """Release resources - must be idempotent"""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False

@@ -1,0 +1,49 @@
+# ============================================================================
+# Jira API - every pipeline reading from Jira, one block per (Jira site → destination)
+# For APIs, a table's `name` is the stream (endpoint).
+# ============================================================================
+
+# Every table of every block below; a block's defaults (then the table) override these
+defaults:
+  write_mode: upsert # on each table's primary_key
+  column_naming: snake_case # sprints: startDate → start_date (issues are already snake_case)
+  batch_size: 100 # Jira API page size
+
+# ----------------------------------------------------------------------------
+# Jira → reporting-service (schema jira)
+# ----------------------------------------------------------------------------
+etl_jira_to_postgres:
+  description: "Jira issues and sprints for delivery reporting"
+
+  source:
+    connector: jira
+    conn_id: sc_jira_api # Every conn_id is defined in _shared/connections.yml
+
+  destination:
+    connector: postgres
+    conn_id: sc_postgres_reporting_service
+    database: reporting-service
+    schema: jira
+
+  defaults:
+    frequency_tier: weekdays_noon
+
+  tables:
+    - name: issues
+      schema_path: apis/jira/issues.yml
+      destination_table: issues
+      primary_key: [id] # the destination table's key - as the contract's source.primary_key
+      enabled: true # false = no task; when every table of a DAG is off, no DAG
+      incremental_key: updated_at # source_path fields.updated
+      source_options:
+        lookback_minutes: 1440 # JQL re-reads 24h before the watermark - its dates are minute-precision, in the API user's timezone
+      destination_options:
+        partition_by: null # not partitioned (Postgres/MySQL tables aren't, yet)
+
+    - name: sprints
+      schema_path: apis/jira/sprints.yml
+      destination_table: sprints
+      primary_key: [id] # the destination table's key - as the contract's source.primary_key
+      enabled: true # false = no task; when every table of a DAG is off, no DAG
+      destination_options:
+        partition_by: null # not partitioned (Postgres/MySQL tables aren't, yet)

@@ -1,0 +1,71 @@
+_meta:
+  version: "1.1"
+  created: "2025-06-05"
+  owner: "Rodgers Nyangweso"
+  description: "Accounts Data Product"
+
+source:
+  type: mysql
+  database: "amt"
+  table: "accounts"
+  primary_key: [id]
+
+  columns:
+    id:
+      type: int
+      active: true
+
+    parentAccountId:
+      type: int
+      nullable: true
+      active: true
+
+    accountTypeId:
+      type: int
+      nullable: true
+      active: true
+
+    customerId:
+      type: int
+      nullable: true
+      active: true
+
+    accountRef:
+      type: varchar(255)
+      nullable: true
+      active: true
+
+    status:
+      type: varchar(255)
+      nullable: true
+      active: true
+
+    jsfDate:
+      type: datetime
+      nullable: true
+      active: true
+
+    jsfId:
+      type: varchar(255)
+      nullable: true
+      active: true
+
+    dispatchDate:
+      type: datetime
+      nullable: true
+      active: true
+
+    fullDepositDate:
+      type: datetime
+      nullable: true
+      active: true
+
+    createdAt:
+      type: datetime
+      nullable: true
+      active: true
+
+    updatedAt:
+      type: datetime
+      nullable: true
+      active: true

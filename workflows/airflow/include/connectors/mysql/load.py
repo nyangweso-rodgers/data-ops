@@ -1,0 +1,186 @@
+# include/connectors/mysql/load.py
+"""
+MySQL sink:
+    append  - INSERT
+    upsert  - INSERT ... ON DUPLICATE KEY UPDATE (the table's PRIMARY KEY is the conflict key) -
+              with a version column (the incremental_key), only when the incoming row isn't older
+    replace - load a staging table (CREATE TABLE ... LIKE target), then at finalize()
+              RENAME TABLE target TO old, stage TO target - atomic in MySQL, so readers
+              never see an empty table
+prepare() = client.create_database (only with create_database: true) → self.create_table
+(from the contract, if missing) → self.add_columns (new contract columns; checked against
+information_schema - MySQL has no ADD COLUMN IF NOT EXISTS) - it never drops or retypes.
+The table methods work on the sink's own connection and target, set by prepare().
+"""
+
+import json
+import logging
+from typing import List, Optional
+
+from include.connectors.base import (
+    ConnectorError,
+    ConnParams,
+    Endpoint,
+    Row,
+    SinkConnector,
+    WriteMode,
+    check_version_column,
+    newer_or_same,
+    require_database,
+)
+from include.connectors.mysql.client import connect, create_database, quote_ident
+from include.loaders.schema import TableSchema
+
+logger = logging.getLogger(__name__)
+
+STAGE_SUFFIX = "__dataflow_stage"
+OLD_SUFFIX = "__dataflow_old"
+
+
+def _to_mysql(value):
+    """Lists and dicts go into json columns as JSON text - MySQLdb would write a list as ('a', 'b')"""
+    return json.dumps(value, default=str) if isinstance(value, (list, dict)) else value
+
+
+def qualified(database: Optional[str], table: str) -> str:
+    return f"{quote_ident(database)}.{quote_ident(table)}" if database else quote_ident(table)
+
+
+def build_create_table(database: Optional[str], table: str, schema: TableSchema, primary_key: List[str]) -> str:
+    cols = [
+        f"{quote_ident(c.name)} {c.type}{'' if c.nullable else ' NOT NULL'}"
+        for c in schema.target_columns
+    ]
+    if primary_key:
+        cols.append(f"PRIMARY KEY ({', '.join(quote_ident(k) for k in primary_key)})")
+    return f"CREATE TABLE IF NOT EXISTS {qualified(database, table)} (\n    " + ",\n    ".join(cols) + "\n)"
+
+
+def build_insert(target: str, columns: List[str], mode: WriteMode, primary_key: List[str],
+                 version_column: Optional[str] = None) -> str:
+    """
+    Single-row INSERT for cursor.executemany - mysqlclient rewrites it into multi-row INSERTs.
+    version_column: each column becomes IF(<incoming isn't older>, new, old). MySQL has no WHERE
+    on ON DUPLICATE KEY UPDATE and applies assignments left to right, so the version column goes
+    last - every other column is decided against the stored version.
+    """
+    col_list = ", ".join(quote_ident(c) for c in columns)
+    placeholders = ", ".join(["%s"] * len(columns))
+    sql = f"INSERT INTO {target} ({col_list}) VALUES ({placeholders})"
+    if mode != "upsert":
+        return sql
+
+    updates = [c for c in columns if c not in primary_key] or primary_key[:1]  # PK only: no-op update
+    if version_column and version_column in updates:
+        v = quote_ident(version_column)
+        overwrite = newer_or_same(v, f"VALUES({v})")
+        updates = [c for c in updates if c != version_column] + [version_column]
+        sets = [f"{quote_ident(c)} = IF({overwrite}, VALUES({quote_ident(c)}), {quote_ident(c)})" for c in updates]
+    else:
+        sets = [f"{quote_ident(c)} = VALUES({quote_ident(c)})" for c in updates]
+    return sql + " ON DUPLICATE KEY UPDATE " + ", ".join(sets)
+
+
+class MySQLSink(SinkConnector):
+    def __init__(self, conn: ConnParams):
+        super().__init__(conn)
+        self._db = None
+        self._mode: Optional[WriteMode] = None
+        self._database = ""
+        self._table = ""
+        self._target = ""
+        self._columns: List[str] = []
+        self._write_target = ""
+        self._insert_sql = ""
+
+    def prepare(self, endpoint: Endpoint, schema: TableSchema, mode: WriteMode, primary_key: List[str]) -> None:
+        if mode == "upsert" and not primary_key:
+            raise ConnectorError("upsert needs a primary_key")
+
+        self._database = require_database(endpoint, "MySQL", "destination")
+        if self.conn.extra.get("create_database"):  # Test connections only - see client.py
+            create_database(self.conn, self._database)
+        self._db = connect(self.conn, self._database)  # Tables are also qualified below
+        self._mode = mode
+        self._table = endpoint.table
+        self._columns = [c.name for c in schema.target_columns]
+        self._target = target = qualified(self._database, self._table)
+
+        self.create_table(schema, primary_key)
+        self.add_columns(schema)
+
+        with self._db.cursor() as cur:
+            self._write_target = target
+            if mode == "replace":
+                self._write_target = qualified(self._database, f"{self._table}{STAGE_SUFFIX}")
+                cur.execute(f"DROP TABLE IF EXISTS {self._write_target}")
+                cur.execute(f"DROP TABLE IF EXISTS {qualified(self._database, self._table + OLD_SUFFIX)}")
+                cur.execute(f"CREATE TABLE {self._write_target} LIKE {target}")
+        self._db.commit()
+
+        self._insert_sql = build_insert(self._write_target, self._columns, "append" if mode == "replace" else mode,
+                                        primary_key, check_version_column(endpoint, self._columns, mode))
+        logger.info("Prepared %s (mode=%s, %d columns)", target, mode, len(self._columns))
+
+    # --- The target table (prepare() sets the connection and target first) ---
+
+    def table_exists(self) -> bool:
+        with self._db.cursor() as cur:
+            cur.execute("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s",
+                        (self._database, self._table))
+            return cur.fetchone() is not None
+
+    def create_table(self, schema: TableSchema, primary_key: List[str]) -> bool:
+        """Create the table from the contract if it's missing - True if created. An existing one is left as is"""
+        if self.table_exists():
+            return False
+        with self._db.cursor() as cur:
+            # IF NOT EXISTS: a task racing this one may create it after the check
+            cur.execute(build_create_table(self._database, self._table, schema, primary_key))
+        logger.info("Created table %s", self._target)
+        return True
+
+    def add_columns(self, schema: TableSchema) -> List[str]:
+        """Add the contract's columns the table doesn't have yet (nullable) - add-only, never drops or retypes"""
+        with self._db.cursor() as cur:
+            cur.execute("SELECT COLUMN_NAME FROM information_schema.COLUMNS "
+                        "WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s", (self._database, self._table))
+            existing = {row[0] for row in cur.fetchall()}
+            added = [c for c in schema.target_columns if c.name not in existing]
+            for col in added:
+                logger.info("Adding column %s %s to %s", col.name, col.type, self._target)
+                cur.execute(f"ALTER TABLE {self._target} ADD COLUMN {quote_ident(col.name)} {col.type}")
+        return [c.name for c in added]
+
+    # --- Writing ---
+
+    def write(self, rows: List[Row]) -> int:
+        if not rows:
+            return 0
+        values = [tuple(_to_mysql(row.get(c)) for c in self._columns) for row in rows]
+        with self._db.cursor() as cur:
+            cur.executemany(self._insert_sql, values)
+        self._db.commit()  # Per batch - a failed run resumes from the saved watermark
+        return len(rows)
+
+    def finalize(self, success: bool) -> None:
+        if self._db is None:
+            return
+        if not success:
+            self._db.rollback()
+        if self._mode != "replace":
+            return
+        target = qualified(self._database, self._table)
+        old = qualified(self._database, self._table + OLD_SUFFIX)
+        with self._db.cursor() as cur:
+            if success:
+                cur.execute(f"RENAME TABLE {target} TO {old}, {self._write_target} TO {target}")
+                cur.execute(f"DROP TABLE {old}")
+            else:
+                cur.execute(f"DROP TABLE IF EXISTS {self._write_target}")
+        self._db.commit()
+
+    def close(self) -> None:
+        if self._db is not None:
+            self._db.close()
+            self._db = None

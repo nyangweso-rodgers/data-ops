@@ -1,0 +1,42 @@
+# ============================================================================
+# Shared Frequency Tiers
+# ============================================================================
+# Referenced by name (frequency_tier: <tier>) from any pipeline config.
+# Every (pipeline × tier) combination becomes one DAG: <pipeline>__<tier>.
+#
+#   cron:             null = no schedule (DAG is still created for manual runs)
+#   timeout_seconds:  null = no limit; otherwise the DAG's dagrun_timeout
+# ============================================================================
+
+timezone: Africa/Nairobi # EAT - all crons below run in this timezone
+
+tiers:
+  on_demand:
+    cron: null
+    timeout_seconds: null
+    description: "Manual trigger only"
+
+  daily_30mins:
+    cron: "*/30 6-20 * * *"
+    timeout_seconds: 1800 # A run should never overlap the next tick
+    description: "Every 30 minutes, 6am-8pm EAT, all days"
+
+  daily_hourly:
+    cron: "0 6-20 * * 1-6"
+    timeout_seconds: 300
+    description: "Every hour on the hour, Mon-Sat 06:00-20:00 EAT"
+
+  daily_2x:
+    cron: "0 10,18 * * 1-6"
+    timeout_seconds: 300
+    description: "Twice daily at 10:00 and 18:00 EAT, Mon-Sat"
+
+  weekdays_noon:
+    cron: "0 12 * * 1-5"
+    timeout_seconds: 1800
+    description: "Weekdays at 12:00 EAT"
+
+  daily:
+    cron: "30 23 * * *" # End of day, captures the full calendar day
+    timeout_seconds: 1800
+    description: "Daily at 23:30 EAT (end of day, all days)"

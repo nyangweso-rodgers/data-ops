@@ -1,14 +1,16 @@
 # workflows/airflow/Makefile
 # Airflow-specific commands (the root Makefile delegates its airflow-* targets here)
 
-# Docker Compose file combinations
-COMPOSE_BASE := docker-compose-airflow.base.yml
-COMPOSE_DEV := -f $(COMPOSE_BASE) -f docker-compose-airflow.dev.yml
-COMPOSE_PROD := -f $(COMPOSE_BASE) -f docker-compose-airflow.prod.yml
+# Docker Compose files - dev.yml and prod.yml each extend docker-compose-airflow.base.yml
+# and add their metadata DB, so each is used on its own (base alone has no metadata DB)
+COMPOSE_DEV := -f docker-compose-airflow.dev.yml
+COMPOSE_PROD := -f docker-compose-airflow.prod.yml
 
 # Docker Compose command with root .env file
 # Use relative path to avoid Windows path issues
-DOCKER_COMPOSE := docker-compose --env-file ../../.env --env-file ../../ports.env
+# -p data-ops: same project as the root docker-compose.yml, so these targets manage the
+# containers the rest of the stack already uses (no "container name already in use")
+DOCKER_COMPOSE := docker-compose -p data-ops --env-file ../../.env --env-file ../../ports.env
 
 # Host port registry (single source of truth) - make reads it for the URLs below
 include ../../ports.env
@@ -20,7 +22,7 @@ AIRFLOW_URL := http://localhost:$(AIRFLOW_HOST_PORT)
 
 .PHONY: help env-info \
         dev-up-build dev-up dev-stop dev-down dev-logs dev-restart dev-shell \
-        dags import-errors test test-dags \
+        dags import-errors connections test test-dags \
         prod-up prod-down prod-logs build clean
 
 # Default target
@@ -39,6 +41,7 @@ help:
 	@echo "DAGs and tests:"
 	@echo "  make dags           - List DAGs (running scheduler)"
 	@echo "  make import-errors  - Show DAG import errors (running scheduler)"
+	@echo "  make connections    - List connections, who uses them, unset variables, and connect to each (running scheduler)"
 	@echo "  make test           - Run unit tests locally (pytest)"
 	@echo "  make test-dags      - Run all tests incl. DAG integrity inside the running scheduler"
 	@echo ""
@@ -61,7 +64,7 @@ env-info:
 		echo "✓ File exists"; \
 		echo ""; \
 		echo "Airflow-related variables (values hidden):"; \
-		grep -E "^(APACHE_AIRFLOW_|AIRFLOW_|LOCAL_PG_DB_HOST|RDS_)" ../../.env | sed -E 's/=.*/=…/' || echo "No Airflow variables found"; \
+		grep -E "^(AIRFLOW_|LOCAL_POSTGRES_DB_|POSTGRES_DB_PORT|RDS_)" ../../.env | sed -E 's/=.*/=…/' || echo "No Airflow variables found"; \
 	else \
 		echo "❌ File not found!"; \
 	fi
@@ -106,6 +109,11 @@ dags:
 import-errors:
 	@$(DOCKER_COMPOSE) $(COMPOSE_DEV) exec airflow-scheduler airflow dags list-import-errors
 
+# Reads the container's environment (what the secrets backend sees) and connects to each database
+# (validate_conn) - values are never printed
+connections:
+	@$(DOCKER_COMPOSE) $(COMPOSE_DEV) exec airflow-scheduler python -m include.loaders.connections --check
+
 test:
 	@uv run pytest
 
@@ -117,7 +125,7 @@ test-dags:
 	@$(DOCKER_COMPOSE) $(COMPOSE_DEV) exec -u root airflow-scheduler chown -R airflow /tmp/airflow-tests
 	@$(DOCKER_COMPOSE) $(COMPOSE_DEV) exec airflow-scheduler bash -c "\
 		python -c 'import pytest' 2>/dev/null || uv pip install -q pytest==8.0.0; \
-		cd /tmp/airflow-tests && for d in dataflow dags configs schemas sql; do ln -sfn /opt/airflow/\$$d \$$d; done; \
+		cd /tmp/airflow-tests && for d in include config dags; do ln -sfn /opt/airflow/\$$d \$$d; done; \
 		python -m pytest -q -p no:cacheprovider tests"; \
 	status=$$?; \
 	$(DOCKER_COMPOSE) $(COMPOSE_DEV) exec -u root airflow-scheduler rm -rf /tmp/airflow-tests; \
@@ -144,7 +152,7 @@ prod-logs:
 # ──────────────────────────────────────────────────────────────
 build:
 	@echo "Rebuilding Airflow image..."
-	@$(DOCKER_COMPOSE) -f $(COMPOSE_BASE) build --no-cache
+	@$(DOCKER_COMPOSE) $(COMPOSE_DEV) build --no-cache
 	@echo "✓ Build complete"
 
 clean:

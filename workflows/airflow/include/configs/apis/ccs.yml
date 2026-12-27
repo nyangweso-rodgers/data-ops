@@ -1,0 +1,46 @@
+# ============================================================================
+# CCS (Call Center Studio) API - every pipeline reading from CCS, one block per (tenant → destination)
+# For APIs, a table's `name` is the stream (endpoint).
+# ============================================================================
+
+# Every table of every block below; a block's defaults (then the table) override these
+defaults:
+  write_mode: upsert # on each table's primary_key
+  incremental_key: call_date
+  column_naming: source # the API's fields are already snake_case
+  batch_size: 100 # Calls per request (/v3/calls `limit`) - sent as set; the API's error if it refuses it
+  source_options:
+    lookback_minutes: 60 # re-read calls whose details changed after the last run
+    window_hours: 24 # one request's date range - a backfill is read in windows of this size
+
+# ----------------------------------------------------------------------------
+# CCS → ClickHouse Cloud (database ccs)
+# ----------------------------------------------------------------------------
+etl_ccs_to_clickhouse:
+  description: "CCS call records for contact-centre reporting"
+
+  source:
+    connector: ccs
+    conn_id: sc_ccs_api # Every conn_id is defined in _shared/connections.yml
+
+  destination:
+    connector: clickhouse
+    conn_id: sc_clickhouse_cloud
+    database: ccs
+
+  defaults:
+    frequency_tier: daily_hourly
+    source_options:
+      start_date: "2026-12-24 00:00:00" # first run only (no watermark yet), UTC - set to how far back to load
+
+  tables:
+    - name: calls
+      schema_path: apis/ccs/call_records.yml
+      destination_table: call_records
+      primary_key: [call_key] # the destination table's key - as the contract's source.primary_key
+      enabled: true # false = no task; when every table of a DAG is off, no DAG
+      # upsert = ReplacingMergeTree on call_key - a call read again replaces its row
+      destination_options:
+        engine: ReplacingMergeTree
+        order_by: [call_key]
+        partition_by: null # call_date is nullable in the contract - ClickHouse rejects nullable partition keys
