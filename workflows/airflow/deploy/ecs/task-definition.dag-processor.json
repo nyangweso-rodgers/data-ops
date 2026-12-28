@@ -1,0 +1,106 @@
+{
+  "family": "airflow-dag-processor",
+  "requiresCompatibilities": ["FARGATE"],
+  "networkMode": "awsvpc",
+  "cpu": "1024",
+  "memory": "2048",
+  "runtimePlatform": { "operatingSystemFamily": "LINUX", "cpuArchitecture": "X86_64" },
+  "executionRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/<AIRFLOW_EXECUTION_ROLE>",
+  "taskRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/<AIRFLOW_TASK_ROLE>",
+  "containerDefinitions": [
+    {
+      "name": "airflow-dag-processor",
+      "image": "<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/<AIRFLOW_REPOSITORY>:<IMAGE_TAG>",
+      "essential": true,
+      "command": ["dag-processor"],
+      "environment": [
+        { "name": "ENVIRONMENT", "value": "production" },
+
+        { "name": "AIRFLOW_DB_HOST", "value": "<RDS_ENDPOINT>" },
+        { "name": "AIRFLOW_DB_PORT", "value": "<RDS_PORT>" },
+        { "name": "AIRFLOW_DB_USER", "value": "<RDS_USERNAME>" },
+        { "name": "AIRFLOW_DB_NAME", "value": "<AIRFLOW_DB_NAME>" },
+        { "name": "AIRFLOW_DB_SCHEMA", "value": "airflow" },
+        { "name": "AIRFLOW_DB_SSLMODE", "value": "require" },
+        { "name": "PGSSLMODE", "value": "require" },
+
+        { "name": "AIRFLOW__CORE__EXECUTOR", "value": "LocalExecutor" },
+        { "name": "AIRFLOW__CORE__LOAD_EXAMPLES", "value": "false" },
+        { "name": "AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION", "value": "true" },
+        { "name": "AIRFLOW__CORE__AUTH_MANAGER", "value": "airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager" },
+        { "name": "AIRFLOW__FAB__CONFIG_FILE", "value": "/opt/airflow/config/webserver_config.py" },
+        { "name": "AIRFLOW__API__EXPOSE_CONFIG", "value": "false" },
+        { "name": "AIRFLOW__CORE__EXECUTION_API_SERVER_URL", "value": "<API_SERVER_URL>/execution/" },
+        { "name": "AIRFLOW__SECRETS__BACKEND", "value": "include.adapters.airflow_secrets.RegistrySecretsBackend" },
+        { "name": "PYTHONPATH", "value": "/opt/airflow/plugins:/opt/airflow" },
+
+        { "name": "AIRFLOW__LOGGING__LOGGING_CONFIG_CLASS", "value": "log_config.LOGGING_CONFIG" },
+        { "name": "AIRFLOW__LOGGING__LOGGING_LEVEL", "value": "INFO" },
+        { "name": "DATAFLOW_LOG_LEVEL", "value": "INFO" },
+        { "name": "THIRD_PARTY_LOG_LEVEL", "value": "WARNING" },
+        { "name": "AIRFLOW__LOGGING__REMOTE_LOGGING", "value": "true" },
+        { "name": "AIRFLOW__LOGGING__REMOTE_BASE_LOG_FOLDER", "value": "s3://<LOG_BUCKET>/airflow/logs" },
+        { "name": "AIRFLOW__LOGGING__REMOTE_LOG_CONN_ID", "value": "aws_default" },
+        { "name": "AIRFLOW__LOGGING__DELETE_LOCAL_LOGS", "value": "true" },
+        { "name": "AIRFLOW_CONN_AWS_DEFAULT", "value": "aws://" },
+        { "name": "AWS_DEFAULT_REGION", "value": "<REGION>" },
+        { "name": "AIRFLOW_LOG_MAX_SIZE_MB", "value": "2048" },
+        { "name": "AIRFLOW_LOG_RETENTION_DAYS", "value": "7" }
+      ],
+      "secrets": [
+        { "name": "AIRFLOW__DATABASE__SQL_ALCHEMY_CONN", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:AIRFLOW__DATABASE__SQL_ALCHEMY_CONN::" },
+        { "name": "AIRFLOW_DB_PASSWORD", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:AIRFLOW_DB_PASSWORD::" },
+        { "name": "AIRFLOW__CORE__FERNET_KEY", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:AIRFLOW__CORE__FERNET_KEY::" },
+        { "name": "AIRFLOW__API_AUTH__JWT_SECRET", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:AIRFLOW__API_AUTH__JWT_SECRET::" },
+        { "name": "AIRFLOW__API__SECRET_KEY", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:AIRFLOW__API__SECRET_KEY::" },
+        { "name": "PII_HASH_SALT", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:PII_HASH_SALT::" },
+
+        { "name": "MYSQL_AMT_DB_HOST", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:MYSQL_AMT_DB_HOST::" },
+        { "name": "MYSQL_AMT_DB_USER", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:MYSQL_AMT_DB_USER::" },
+        { "name": "MYSQL_AMT_DB_PASSWORD", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:MYSQL_AMT_DB_PASSWORD::" },
+        { "name": "MYSQL_AMT_DB_NAME", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:MYSQL_AMT_DB_NAME::" },
+        { "name": "MYSQL_DB_PORT", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:MYSQL_DB_PORT::" },
+
+        { "name": "SC_EP_PG_DB_HOST", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_EP_PG_DB_HOST::" },
+        { "name": "SC_EP_PG_DB_USER", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_EP_PG_DB_USER::" },
+        { "name": "SC_EP_PG_DB_PASSWORD", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_EP_PG_DB_PASSWORD::" },
+        { "name": "SC_EP_PG_DB_NAME", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_EP_PG_DB_NAME::" },
+        { "name": "SC_REPORTING_SERVICE_PG_DB_HOST", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_REPORTING_SERVICE_PG_DB_HOST::" },
+        { "name": "SC_REPORTING_SERVICE_PG_DB_USER", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_REPORTING_SERVICE_PG_DB_USER::" },
+        { "name": "SC_REPORTING_SERVICE_PG_DB_PASSWORD", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_REPORTING_SERVICE_PG_DB_PASSWORD::" },
+        { "name": "SC_REPORTING_SERVICE_PG_DB_NAME", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_REPORTING_SERVICE_PG_DB_NAME::" },
+        { "name": "POSTGRES_DB_PORT", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:POSTGRES_DB_PORT::" },
+
+        { "name": "SC_CLICKHOUSE_CLOUD_HOST", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_CLICKHOUSE_CLOUD_HOST::" },
+        { "name": "SC_CLICKHOUSE_CLOUD_PORT", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_CLICKHOUSE_CLOUD_PORT::" },
+        { "name": "SC_CLICKHOUSE_CLOUD_USER", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_CLICKHOUSE_CLOUD_USER::" },
+        { "name": "SC_CLICKHOUSE_CLOUD_PASSWORD", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_CLICKHOUSE_CLOUD_PASSWORD::" },
+
+        { "name": "JIRA_URL", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:JIRA_URL::" },
+        { "name": "JIRA_EMAIL", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:JIRA_EMAIL::" },
+        { "name": "JIRA_API_TOKEN", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:JIRA_API_TOKEN::" },
+        { "name": "JIRA_PROJECT_KEYS", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:JIRA_PROJECT_KEYS::" },
+
+        { "name": "CCS_TENANT", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:CCS_TENANT::" },
+        { "name": "CCS_CLIENT_ID", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:CCS_CLIENT_ID::" },
+        { "name": "CCS_CLIENT_SECRET", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:CCS_CLIENT_SECRET::" }
+      ],
+      "healthCheck": {
+        "command": ["CMD-SHELL", "airflow jobs check --job-type DagProcessorJob --local"],
+        "interval": 30,
+        "timeout": 10,
+        "retries": 5,
+        "startPeriod": 120
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/airflow",
+          "awslogs-region": "<REGION>",
+          "awslogs-stream-prefix": "dag-processor",
+          "awslogs-create-group": "true"
+        }
+      }
+    }
+  ]
+}

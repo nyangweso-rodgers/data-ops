@@ -1,5 +1,5 @@
 {
-  "family": "airflow-webserver",
+  "family": "airflow-apiserver",
   "requiresCompatibilities": ["FARGATE"],
   "networkMode": "awsvpc",
   "cpu": "1024",
@@ -9,10 +9,10 @@
   "taskRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/<AIRFLOW_TASK_ROLE>",
   "containerDefinitions": [
     {
-      "name": "airflow-webserver",
+      "name": "airflow-apiserver",
       "image": "<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/<AIRFLOW_REPOSITORY>:<IMAGE_TAG>",
       "essential": true,
-      "command": ["webserver"],
+      "command": ["api-server"],
       "portMappings": [{ "containerPort": 8080, "protocol": "tcp" }],
       "environment": [
         { "name": "ENVIRONMENT", "value": "production" },
@@ -28,9 +28,10 @@
         { "name": "AIRFLOW__CORE__EXECUTOR", "value": "LocalExecutor" },
         { "name": "AIRFLOW__CORE__LOAD_EXAMPLES", "value": "false" },
         { "name": "AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION", "value": "true" },
-        { "name": "AIRFLOW__API__AUTH_BACKENDS", "value": "airflow.api.auth.backend.session,airflow.api.auth.backend.basic_auth" },
-        { "name": "AIRFLOW__WEBSERVER__CONFIG_FILE", "value": "/opt/airflow/config/webserver_config.py" },
-        { "name": "AIRFLOW__WEBSERVER__EXPOSE_CONFIG", "value": "false" },
+        { "name": "AIRFLOW__CORE__AUTH_MANAGER", "value": "airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager" },
+        { "name": "AIRFLOW__FAB__CONFIG_FILE", "value": "/opt/airflow/config/webserver_config.py" },
+        { "name": "AIRFLOW__API__EXPOSE_CONFIG", "value": "false" },
+        { "name": "AIRFLOW__CORE__EXECUTION_API_SERVER_URL", "value": "<API_SERVER_URL>/execution/" },
         { "name": "AIRFLOW__SECRETS__BACKEND", "value": "include.adapters.airflow_secrets.RegistrySecretsBackend" },
         { "name": "PYTHONPATH", "value": "/opt/airflow/plugins:/opt/airflow" },
 
@@ -48,10 +49,11 @@
         { "name": "AIRFLOW__DATABASE__SQL_ALCHEMY_CONN", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:AIRFLOW__DATABASE__SQL_ALCHEMY_CONN::" },
         { "name": "AIRFLOW_DB_PASSWORD", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:AIRFLOW_DB_PASSWORD::" },
         { "name": "AIRFLOW__CORE__FERNET_KEY", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:AIRFLOW__CORE__FERNET_KEY::" },
-        { "name": "AIRFLOW__WEBSERVER__SECRET_KEY", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:AIRFLOW__WEBSERVER__SECRET_KEY::" }
+        { "name": "AIRFLOW__API_AUTH__JWT_SECRET", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:AIRFLOW__API_AUTH__JWT_SECRET::" },
+        { "name": "AIRFLOW__API__SECRET_KEY", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:AIRFLOW__API__SECRET_KEY::" }
       ],
       "healthCheck": {
-        "command": ["CMD", "curl", "--fail", "http://localhost:8080/health"],
+        "command": ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"],
         "interval": 30,
         "timeout": 10,
         "retries": 5,
@@ -62,7 +64,7 @@
         "options": {
           "awslogs-group": "/ecs/airflow",
           "awslogs-region": "<REGION>",
-          "awslogs-stream-prefix": "webserver",
+          "awslogs-stream-prefix": "apiserver",
           "awslogs-create-group": "true"
         }
       }

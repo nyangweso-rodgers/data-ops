@@ -1,5 +1,33 @@
 # Changelog
 
+## [2.0.0] - 2026-12-28
+
+**Contributors:** Rodgers Nyangweso
+
+## Changed
+
+- **Airflow 3.4.1** (from 2.10.5), on `apache/airflow:3.4.1-python3.12`. The plain `3.4.1` tag is Python 3.13; the driver pins and dbt-core 1.7 stay on 3.12, so Python moves as its own step.
+- **Three components instead of two.** The webserver is now `airflow-apiserver` (`api-server`: the UI, the REST API at `/api/v2`, and the execution API that running tasks report to), and a separate `airflow-dag-processor` parses the DAG files. The scheduler still runs the tasks (LocalExecutor). This applies to the base, dev, prod and root compose files.
+- **Tasks reach the metadata database through the api-server.** `AIRFLOW__CORE__EXECUTION_API_SERVER_URL` is `http://airflow-apiserver:8080/execution/`.
+- **Two shared secrets in `.env`, required:** `AIRFLOW__API_AUTH__JWT_SECRET` and `AIRFLOW__API__SECRET_KEY`. Every component gets the same values; compose refuses to start without them.
+- **Login through the FAB auth manager** (`AIRFLOW__CORE__AUTH_MANAGER`), still configured by `config/webserver_config.py`, now through `AIRFLOW__FAB__CONFIG_FILE`. Existing users carry over. `AIRFLOW__API__AUTH_BACKENDS` and the `AIRFLOW__WEBSERVER__*` settings are gone.
+- **`scripts/init.sh` runs only `airflow db migrate`.** Airflow 3 has no `db init`, and `db migrate` also migrates the FAB tables.
+- **Only Airflow 3 imports.** The DAG files and `include/adapters/airflow.py` import `dag`, `task`, `BaseHook` and `AirflowFailException` from `airflow.sdk`; the Airflow 2 fallbacks are removed.
+- **`make runs` and `make trigger` use Airflow 3's run model.** Runs are sorted by `logical_date` and `run_after` instead of `execution_date`, and results are read through `XComModel`.
+- **`psycopg2-binary` and `mysqlclient` have lower bounds only** (`>=2.9.10`, `>=2.2.7`). The 3.4.1 image ships them through its Postgres and MySQL providers, and an exact pin forced a source build or a downgrade. The `[airflow]` extra (`connexion[swagger-ui]`) and its uv conflicts block are removed.
+- **Dev: DAG files are re-scanned every 30 s through `AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL`**, the Airflow 3 name for `[scheduler] dag_dir_list_interval`.
+- **ECS:** `task-definition.webserver.json` is now `task-definition.apiserver.json` (`api-server`, health check `/api/v2/monitor/health`), and `task-definition.dag-processor.json` is new. All three set the FAB auth manager and `AIRFLOW__CORE__EXECUTION_API_SERVER_URL` (`<API_SERVER_URL>/execution/`), and read the JWT secret and API secret key from Secrets Manager in place of `AIRFLOW__WEBSERVER__SECRET_KEY`. The README covers the third service, the scheduler's route to the api-server on 8080, and live logs from the api-server on 8793.
+
+## Fixed
+
+- **`make test-dags` passes again** (617 tests). The DAG tests use Airflow 3's `DagBag` (no `include_examples`; `op_args` is a tuple). The secrets-backend test's connection had gone stale against the registry rules: it gave a `schema` and lacked the required `connect_timeout` and `sslmode`.
+
+## Notes
+
+- **Run ids are named after the run time.** A 30-minute DAG's 13:30 run is `scheduled__…T13:30:00`; on 2.10.5 it was named after its interval start (`…T13:00:00`).
+- **Task logs are JSON lines.** The UI renders them; `make task-log` prints them as stored.
+- **Upgrading an existing stack:** stop the 2.10.5 `airflow-webserver` and `airflow-scheduler` containers, build, then start. The scheduler migrates the database on start. Back up the `airflow` schema first; there is no supported downgrade of a migrated database.
+
 ## [1.4.1] - 2026-12-28
 
 **Contributors:** Rodgers Nyangweso

@@ -33,10 +33,7 @@ STATE_SCHEMA_VAR = "AIRFLOW_DB_SCHEMA"
 
 def conn_params(conn_id: str) -> ConnParams:
     """Airflow Connection → ConnParams (the one place connectors meet Airflow)"""
-    try:  # Airflow 3
-        from airflow.sdk import BaseHook
-    except ImportError:  # Airflow 2
-        from airflow.hooks.base import BaseHook
+    from airflow.sdk import BaseHook
 
     c = BaseHook.get_connection(conn_id)
     return ConnParams(
@@ -88,7 +85,7 @@ def fail_fast(exc: Exception) -> None:
     reason = not_retryable(exc)
     if reason is None:
         return
-    from airflow.exceptions import AirflowFailException  # Airflow 2 and 3
+    from airflow.sdk.exceptions import AirflowFailException
 
     raise AirflowFailException(f"Not retried - {reason}. {type(exc).__name__}: {exc}") from exc
 

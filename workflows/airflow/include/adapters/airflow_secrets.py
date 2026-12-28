@@ -18,10 +18,7 @@ import os
 from pathlib import Path
 from typing import Optional
 
-try:  # Airflow 2.x
-    from airflow.secrets import BaseSecretsBackend
-except ImportError:  # pragma: no cover - Airflow 3
-    from airflow.secrets.base_secrets import BaseSecretsBackend
+from airflow.secrets import BaseSecretsBackend
 
 from include.loaders import connections
 

@@ -9,7 +9,7 @@ import pytest
 
 pytest.importorskip("airflow")
 
-from airflow.models import DagBag  # noqa: E402
+from airflow.dag_processing.dagbag import DagBag  # noqa: E402
 
 from include.loaders.config import group_by_dag, load_pipelines  # noqa: E402
 
@@ -18,7 +18,7 @@ DAGS = Path(__file__).resolve().parents[2] / "dags"
 
 @pytest.fixture(scope="module")
 def dagbag():
-    return DagBag(dag_folder=str(DAGS), include_examples=False)
+    return DagBag(dag_folder=str(DAGS))
 
 
 def test_every_dag_file_imports_cleanly(dagbag):
@@ -44,7 +44,7 @@ def test_task_arguments_are_json_table_specs(dagbag):
         dag = dagbag.get_dag(spec.dag_id)
         for table in spec.tables:
             task = dag.get_task(table.task_id)
-            assert task.op_args == [table.to_dict()] or task.op_kwargs.get("spec") == table.to_dict()
+            assert list(task.op_args) == [table.to_dict()] or task.op_kwargs.get("spec") == table.to_dict()
 
 
 def test_log_cleanup_dag(dagbag):

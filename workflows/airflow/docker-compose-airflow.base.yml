@@ -18,18 +18,28 @@ x-airflow-common: &airflow-common
   env_file:
     - ../../.env
   environment: &airflow-common-env
-    # Metadata DB: set per environment (AIRFLOW_DB_* and the connection string) in dev.yml / prod.yml
+    # ═════════════════════════════════════════════════════════════════════════════
     # Core settings
+    # ═════════════════════════════════════════════════════════════════════════════
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY}
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
-    AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.session,airflow.api.auth.backend.basic_auth
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    # Tasks talk to Airflow through the api-server's Execution API (Airflow 3), never the metadata
+    # DB. Unset, it is localhost - but tasks run in the scheduler container, not the api-server's.
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    # Every component must share these two (else each makes its own and they reject each other):
+    # the JWT secret signs the tokens tasks use on the Execution API; the secret key signs the
+    # api-server's requests for logs served by the scheduler (port 8793)
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW__API_AUTH__JWT_SECRET:?set in .env}
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW__API__SECRET_KEY:?set in .env}
     # Logging: Airflow's defaults + per-package levels (config/log_config.py)
     AIRFLOW__LOGGING__LOGGING_CONFIG_CLASS: log_config.LOGGING_CONFIG
-    # UI auth from the versioned file (otherwise Airflow generates one inside the container).
-    # config/airflow_local_settings.py (cluster policies) needs no setting - it's found on sys.path.
-    AIRFLOW__WEBSERVER__CONFIG_FILE: /opt/airflow/config/webserver_config.py
+    # UI users and roles: the FAB auth manager (Airflow 3's default, SimpleAuthManager, has no
+    # user database), with its settings from the versioned file. config/airflow_local_settings.py
+    # (cluster policies) needs no setting - it's found on sys.path.
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__FAB__CONFIG_FILE: /opt/airflow/config/webserver_config.py
     DATAFLOW_LOG_LEVEL: ${DATAFLOW_LOG_LEVEL:-INFO}
     THIRD_PARTY_LOG_LEVEL: ${THIRD_PARTY_LOG_LEVEL:-WARNING}
     # Secret key for the hash_columns transform (include/transforms/) - set it in .env, never in YAML.
@@ -52,23 +62,24 @@ x-airflow-common: &airflow-common
 
 services:
   # ============================================================================
-  # AIRFLOW WEBSERVER - UI and REST API
+  # AIRFLOW API SERVER - the UI, the REST API, and the Execution API tasks report to
   # ============================================================================
-  airflow-webserver:
+  airflow-apiserver:
     <<: *airflow-common
-    container_name: airflow-webserver
-    command: webserver
+    container_name: airflow-apiserver
+    command: api-server
     ports:
       - "${AIRFLOW_HOST_PORT:?see ports.env}:8080"
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      test:
+        ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
       interval: 30s
       timeout: 10s
       retries: 5
       start_period: 60s
 
   # ============================================================================
-  # AIRFLOW SCHEDULER - Parses DAGs and runs tasks (LocalExecutor)
+  # AIRFLOW SCHEDULER - Schedules runs and runs tasks (LocalExecutor)
   # ============================================================================
   airflow-scheduler:
     <<: *airflow-common
@@ -76,11 +87,26 @@ services:
     command: scheduler
     environment:
       <<: *airflow-common-env # YAML merge is shallow - re-merge the shared env, then add to it
-      AIRFLOW_INIT_DB: "true" # This service creates/migrates the metadata DB; the webserver waits for it
+      AIRFLOW_INIT_DB: "true" # This service creates/migrates the metadata DB; the others wait for it
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
       interval: 30s
       timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  # ============================================================================
+  # AIRFLOW DAG PROCESSOR - Parses dags/ into the metadata DB (its own component in Airflow 3)
+  # ============================================================================
+  airflow-dag-processor:
+    <<: *airflow-common
+    container_name: airflow-dag-processor
+    command: dag-processor
+    healthcheck:
+      test:
+        ["CMD-SHELL", "airflow jobs check --job-type DagProcessorJob --local"]
+      interval: 30s
+      timeout: 30s
       retries: 5
       start_period: 60s
 

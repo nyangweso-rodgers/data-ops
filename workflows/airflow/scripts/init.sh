@@ -45,21 +45,9 @@ psql -d "$DB_NAME" -v ON_ERROR_STOP=1 -c "CREATE SCHEMA IF NOT EXISTS \"$DB_SCHE
 }
 echo "Schema $DB_NAME.$DB_SCHEMA exists or was created."
 
-# Check if Airflow database is initialized
-echo "Checking if Airflow database is initialized..."
-if ! psql -d "$DB_NAME" -c "SELECT 1 FROM \"$DB_SCHEMA\".ab_user LIMIT 1" 2>/dev/null; then
-  echo "Airflow database not initialized or corrupted. Running 'airflow db init'..."
-  airflow db init || {
-    echo "Error: Failed to initialize database with 'airflow db init'."
-    exit 1
-  }
-  echo "Airflow database initialized successfully."
-else
-  echo "Airflow database already initialized. Checking for migrations..."
-fi
-
-# Always apply migrations to ensure schema is up-to-date
-echo "Applying any database migrations..."
+# Create or upgrade the metadata DB - `airflow db migrate` does both (Airflow 3 has no `db init`),
+# including the FAB auth manager's user tables
+echo "Applying database migrations..."
 airflow db migrate || {
   echo "Error: Failed to apply migrations with 'airflow db migrate'."
   exit 1

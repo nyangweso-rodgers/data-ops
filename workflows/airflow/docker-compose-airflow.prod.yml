@@ -28,7 +28,7 @@ x-airflow-prod-env: &airflow-prod-env
   # Runtime
   AIRFLOW__LOGGING__LOGGING_LEVEL: INFO # WARNING would hide task logs
   AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
-  AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
+  AIRFLOW__API__EXPOSE_CONFIG: "false"
   # Task logs → S3 (remote logging). Tasks write locally, Airflow uploads each log when
   # the task finishes, the UI reads it back from S3, and the local copy is deleted.
   # TODO: create the bucket (with a lifecycle rule to expire old logs) and set
@@ -67,18 +67,18 @@ x-airflow-prod-logging: &airflow-prod-logging
     max-file: "10"
 
 services:
-  airflow-webserver:
+  airflow-apiserver:
     extends:
       file: docker-compose-airflow.base.yml
-      service: airflow-webserver
+      service: airflow-apiserver
     environment: *airflow-prod-env # merged key by key into base's environment
     volumes: *airflow-prod-volumes
     restart: unless-stopped
     deploy:
       resources:
         limits:
-          cpus: "${AIRFLOW_WEBSERVER_CPU_LIMIT:-1}"
-          memory: ${AIRFLOW_WEBSERVER_MEMORY_LIMIT:-2G}
+          cpus: "${AIRFLOW_APISERVER_CPU_LIMIT:-1}"
+          memory: ${AIRFLOW_APISERVER_MEMORY_LIMIT:-2G}
         reservations:
           cpus: "0.5"
           memory: 1G
@@ -100,6 +100,23 @@ services:
         reservations:
           cpus: "1"
           memory: 2G
+    logging: *airflow-prod-logging
+
+  airflow-dag-processor:
+    extends:
+      file: docker-compose-airflow.base.yml
+      service: airflow-dag-processor
+    environment: *airflow-prod-env
+    volumes: *airflow-prod-volumes
+    restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: "${AIRFLOW_DAG_PROCESSOR_CPU_LIMIT:-1}"
+          memory: ${AIRFLOW_DAG_PROCESSOR_MEMORY_LIMIT:-1G}
+        reservations:
+          cpus: "0.25"
+          memory: 512M
     logging: *airflow-prod-logging
 
 networks:

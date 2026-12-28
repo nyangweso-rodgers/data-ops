@@ -15,11 +15,7 @@ Add pipelines in YAML (format: include/loaders/config.py), not here. Parsing rea
 from datetime import timedelta
 
 import pendulum
-
-try:  # Airflow 3
-    from airflow.sdk import dag, task
-except ImportError:  # Airflow 2
-    from airflow.decorators import dag, task
+from airflow.sdk import dag, task
 
 from include.adapters.airflow import config_error_doc, dag_doc, sync_table_task
 from include.loaders.config import DagSpec, PipelineConfigError, group_by_dag, load_pipelines

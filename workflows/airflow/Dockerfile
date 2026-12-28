@@ -1,5 +1,6 @@
-FROM apache/airflow:2.10.5
-# FROM apache/airflow:3.0.2
+# Airflow 3.4.1 on Python 3.12 (the plain 3.4.1 tag is Python 3.13): the drivers and dbt-core 1.7
+# below are pinned and tested on 3.12 - move Python on its own step, not with Airflow
+FROM apache/airflow:3.4.1-python3.12
 # Switch to root for installing system dependencies
 USER root
 RUN apt-get update && apt-get install -y \
@@ -18,7 +19,7 @@ USER airflow
 # environment is the virtualenv at /home/airflow/.local ($VIRTUAL_ENV), so `uv pip
 # install` targets it directly.
 #
-# Install Python dependencies from pyproject.toml (include/ + [airflow] providers + [dbt]).
+# Install Python dependencies from pyproject.toml (include/ and its drivers; [dbt] separately below).
 # Copy only pyproject.toml and a stub package first so this layer stays cached until
 # dependencies change. apache-airflow is pinned to the base image's version
 # ($AIRFLOW_VERSION) so the resolver can never up/downgrade Airflow - the base image's
@@ -29,7 +30,7 @@ USER airflow
 WORKDIR /opt/airflow
 COPY --chown=airflow:root pyproject.toml ./
 COPY --chown=airflow:root include/__init__.py ./include/__init__.py
-RUN uv pip install --no-cache "apache-airflow==${AIRFLOW_VERSION}" -e ".[airflow]"
+RUN uv pip install --no-cache "apache-airflow==${AIRFLOW_VERSION}" -e .
 
 # dbt gets its own virtualenv: dbt-core 1.7 needs sqlparse<0.5, which would downgrade
 # apache-airflow-providers-common-sql below what the mysql/postgres providers require.

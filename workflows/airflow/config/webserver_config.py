@@ -1,15 +1,13 @@
 # config/webserver_config.py
 """
-Web UI authentication (Flask AppBuilder), read by the webserver from
-AIRFLOW__WEBSERVER__CONFIG_FILE (docker-compose-airflow.base.yml). Without that
-setting Airflow generates its own copy at $AIRFLOW_HOME/webserver_config.py,
+UI authentication (Flask AppBuilder), read by the FAB auth manager
+(AIRFLOW__CORE__AUTH_MANAGER) from AIRFLOW__FAB__CONFIG_FILE (docker-compose-airflow.base.yml).
+Without that setting Airflow generates its own copy at $AIRFLOW_HOME/webserver_config.py,
 inside the container and outside version control.
 
 Current setup: users live in Airflow's metadata database (AUTH_DB), created with
 `airflow users create`. To move to single sign-on, switch AUTH_TYPE and fill in
 the provider block below - credentials from env vars, never in this file.
-
-Airflow 3: this file is read by the FAB auth manager via [fab] config_file instead.
 """
 
 import os

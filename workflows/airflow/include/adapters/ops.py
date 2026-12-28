@@ -69,12 +69,13 @@ def trigger(dag_id: str) -> int:
 
 def _result(ti) -> str:
     """The sync task's summary (its return value) - rows read / written"""
-    try:
-        from airflow.models import XCom
+    from airflow.models.xcom import XComModel
+    from airflow.utils.session import create_session
 
-        value = XCom.get_one(run_id=ti.run_id, dag_id=ti.dag_id, task_id=ti.task_id, key="return_value")
-    except Exception:  # Not every Airflow version reads XCom this way - the summary is a nicety
-        return ""
+    with create_session() as session:
+        row = XComModel.get_many(run_id=ti.run_id, dag_ids=ti.dag_id, task_ids=ti.task_id, key="return_value",
+                                 session=session).first()
+        value = XComModel.deserialize_value(row) if row is not None else None
     if not isinstance(value, dict):
         return ""
     keys = ("rows_read", "rows_written", "full_refresh", "new_watermark")
@@ -229,7 +230,7 @@ def _run(dag_id: str, run_id: str):
 
 
 def _when(run) -> datetime:
-    return run.start_date or run.queued_at or run.execution_date
+    return run.start_date or run.queued_at or run.logical_date or run.run_after
 
 
 def _duration(start: Optional[datetime], end: Optional[datetime]) -> str:

@@ -20,11 +20,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pendulum
-
-try:  # Airflow 3
-    from airflow.sdk import dag, task
-except ImportError:  # Airflow 2
-    from airflow.decorators import dag, task
+from airflow.sdk import dag, task
 
 from include.maintenance.logs import MB, cleanup_logs
 

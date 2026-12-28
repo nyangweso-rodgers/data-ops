@@ -14,7 +14,7 @@ def backend(tmp_path, monkeypatch):
     path.write_text(yaml.safe_dump({"connections": {
         "pg_db": {"conn_type": "postgres", "host": "${T_PG_HOST}", "port": "${T_PG_PORT:-5432}",
                   "login": "${T_PG_USER}", "password": "${T_PG_PASSWORD}", "database": "reporting",
-                  "statement_timeout": 300000, "schema": "public"},
+                  "statement_timeout": 300000, "connect_timeout": 30, "sslmode": "prefer"},
     }}))
     for name, value in {"T_PG_HOST": "db", "T_PG_USER": "etl", "T_PG_PASSWORD": "p@ss:/word"}.items():
         monkeypatch.setenv(name, value)
@@ -26,7 +26,7 @@ def test_registered_connection_becomes_an_airflow_connection(backend):
     fields = (conn.conn_type, conn.host, conn.port, conn.login, conn.schema)
     assert fields == ("postgres", "db", 5432, "etl", "reporting")
     assert conn.password == "p@ss:/word"  # JSON form - no URI escaping to get wrong
-    assert conn.extra_dejson == {"statement_timeout": 300000, "schema": "public"}
+    assert conn.extra_dejson == {"statement_timeout": 300000, "connect_timeout": 30, "sslmode": "prefer"}
 
 
 def test_unregistered_conn_id_falls_through(backend):

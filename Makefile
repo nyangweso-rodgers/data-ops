@@ -178,7 +178,7 @@ help:
 	@echo ""
 	
 	@echo "Airflow:"
-	@echo "  make airflow-dev-up-build   - Build and start Airflow (webserver + scheduler)"
+	@echo "  make airflow-dev-up-build   - Build and start Airflow (api-server, scheduler, dag-processor)"
 	@echo "  make airflow-dev-up         - Start Airflow"
 	@echo "  make airflow-dev-stop       - Stop Airflow"
 	@echo "  make airflow-dev-down       - Stop and remove Airflow"

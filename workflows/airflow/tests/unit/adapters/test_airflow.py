@@ -69,15 +69,16 @@ def test_sync_table_task_runs_the_typed_spec(monkeypatch):
 
 
 class AirflowFailException(Exception):
-    """Stands in for airflow.exceptions.AirflowFailException - Airflow isn't installed for unit tests"""
+    """Stands in for airflow.sdk.exceptions.AirflowFailException - Airflow isn't installed for unit tests"""
 
 
 @pytest.fixture
 def fake_airflow(monkeypatch):
-    module = types.ModuleType("airflow.exceptions")
+    module = types.ModuleType("airflow.sdk.exceptions")
     module.AirflowFailException = AirflowFailException
     monkeypatch.setitem(sys.modules, "airflow", types.ModuleType("airflow"))
-    monkeypatch.setitem(sys.modules, "airflow.exceptions", module)
+    monkeypatch.setitem(sys.modules, "airflow.sdk", types.ModuleType("airflow.sdk"))
+    monkeypatch.setitem(sys.modules, "airflow.sdk.exceptions", module)
 
 
 def _failing_task(monkeypatch, error):

@@ -18,11 +18,11 @@ authors = [
 # so they can't conflict with Airflow's own pins.
 dependencies = [
     # Database / system drivers - one per include/connectors/<system>, all imported lazily
-    "psycopg2-binary==2.9.10",
-    "mysqlclient==2.2.7",
     "clickhouse-connect==0.8.17",
     "confluent-kafka>=2.3",
-    # Already in the apache/airflow image (amazon + google providers) - lower bounds only
+    # Already in the apache/airflow image (postgres, mysql, amazon, google providers) - lower bounds only
+    "psycopg2-binary>=2.9.10",
+    "mysqlclient>=2.2.7",
     "boto3>=1.28",
     "google-cloud-bigquery>=3.11",
 
@@ -33,16 +33,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Extras the DAGs need on top of the base image.
-# The mysql/postgres/common-sql providers are NOT pinned here: apache/airflow:2.10.5
-# already ships the versions tested with it (6.0.0 / 6.0.0 / 1.21.0, per Airflow's
-# constraints file). Newer provider pins conflict with apache-airflow==2.10.5.
-airflow = [
-    "connexion[swagger-ui]",
-]
-
-# dbt projects in dbt/ - installed into a SEPARATE venv in the Dockerfile (never with
-# [airflow]): dbt-core 1.7 needs sqlparse<0.5, which breaks Airflow's common-sql provider
+# dbt projects in dbt/ - installed into a SEPARATE venv in the Dockerfile (never into Airflow's):
+# dbt-core 1.7 needs sqlparse<0.5, which breaks Airflow's common-sql provider. Providers
+# (mysql, postgres, common-sql, amazon, google, fab) come with the apache/airflow image, at the
+# versions Airflow's constraints pin - they are not listed here.
 dbt = [
     "dbt-core==1.7.0",
     "dbt-postgres==1.7.0",
@@ -57,13 +51,6 @@ dev = [
     "pytest==8.0.0",
     "pytest-cov>=4.1.0",
     "ruff==0.2.0",
-]
-
-[tool.uv]
-# [airflow] and [dbt] are installed into separate environments in the image (dbt-core 1.7
-# needs sqlparse<0.5, which breaks Airflow's common-sql provider) - never resolve them together.
-conflicts = [
-    [{ extra = "airflow" }, { extra = "dbt" }],
 ]
 
 # ============================================================================
