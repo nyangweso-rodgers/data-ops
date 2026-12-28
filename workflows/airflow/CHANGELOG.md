@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.1] - 2026-12-28
+
+**Contributors:** Rodgers Nyangweso
+
+## Fixed
+
+- **Served-logs fallback in dev.** The scheduler has a stable hostname, `airflow-scheduler`, in `docker-compose-airflow.dev.yml`. Task instances recorded the container id, which changed on every restart and resolved nowhere, so when a log wasn't in the shared `logs/` folder the webserver's fallback to `http://<hostname>:8793` failed. A task that never ran still shows Airflow's "no host" message, since it has no log and no host.
+
+## Changed
+
+- **ECS: the scheduler records its IP on task instances** (`AIRFLOW__CORE__HOSTNAME_CALLABLE=airflow.utils.net.get_host_ip_address`), since a Fargate hostname may not resolve from the webserver.
+- **ECS README: live logs need port 8793.** A running task's log reaches S3 only when it finishes; until then the webserver reads it from the scheduler's log server. The scheduler's security group must allow inbound TCP 8793 from the webserver's.
+
 ## [1.4.0] - 2026-12-28
 
 **Contributors:** Rodgers Nyangweso

@@ -66,6 +66,13 @@ definition sets `AIRFLOW_DB_*` directly.
      role: `s3:PutObject`, `s3:GetObject` and `s3:ListBucket` on `<LOG_BUCKET>/airflow/logs`.
 6. **Task logs:** an S3 bucket (`<LOG_BUCKET>`), preferably with a lifecycle rule that
    expires old logs. Container output goes to CloudWatch, in the `/ecs/airflow` log group.
+   - **Live logs need port 8793 from the webserver to the scheduler.** A task's log reaches
+     S3 only when the task finishes. While it runs, the webserver fetches it from the
+     scheduler's log server at `http://<scheduler task IP>:8793` - the scheduler records its
+     IP on each task instance (`AIRFLOW__CORE__HOSTNAME_CALLABLE` = `get_host_ip_address` in
+     its task definition), since a Fargate hostname may not resolve from the webserver.
+     Allow inbound TCP 8793 on the scheduler's security group from the webserver's. Without it, a running task's Logs tab shows a connection error until the
+     task finishes; finished tasks still read from S3.
 7. **Admin user:** set `<ADMIN_USERNAME>` and `<ADMIN_EMAIL>`, and
    `APACHE_AIRFLOW_ADMIN_PASSWORD` in the secret. `init.sh` creates this user on the
    scheduler's first start.

@@ -44,6 +44,7 @@
         { "name": "AIRFLOW__LOGGING__REMOTE_BASE_LOG_FOLDER", "value": "s3://<LOG_BUCKET>/airflow/logs" },
         { "name": "AIRFLOW__LOGGING__REMOTE_LOG_CONN_ID", "value": "aws_default" },
         { "name": "AIRFLOW__LOGGING__DELETE_LOCAL_LOGS", "value": "true" },
+        { "name": "AIRFLOW__CORE__HOSTNAME_CALLABLE", "value": "airflow.utils.net.get_host_ip_address" },
         { "name": "AIRFLOW_CONN_AWS_DEFAULT", "value": "aws://" },
         { "name": "AWS_DEFAULT_REGION", "value": "<REGION>" },
         { "name": "AIRFLOW_LOG_MAX_SIZE_MB", "value": "2048" },

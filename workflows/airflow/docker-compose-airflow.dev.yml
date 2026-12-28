@@ -52,6 +52,10 @@ services:
       service: airflow-scheduler
     environment: *airflow-dev-env
     restart: "no"
+    # Task instances record the host they ran on, and the webserver falls back to that host's
+    # log server (http://<hostname>:8793) when a log isn't in the shared logs/ folder. Without
+    # this the hostname is the container id, which changes on every restart and resolves nowhere.
+    hostname: airflow-scheduler
 
 networks:
   data-ops-network:
