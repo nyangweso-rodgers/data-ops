@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.1.0] - 2026-12-28
+
+**Contributors:** Rodgers Nyangweso
+
+## Added
+
+- **REST Countries pipeline** (`etl_restcountries_api_to_postgres_local__daily`). It reads the REST Countries v5 API with an API key from `RESTCOUNTRIES_API_KEY`, sent as a bearer token, and loads every country into local Postgres `public.countries`, keyed on the API's `uuid`. The contract is `include/schemas/apis/restcountries/countries.yml`; the connection is `restcountries_api`.
+- **Incremental REST Countries reads on `last_updated_timestamp`** (from `_meta.lastUpdatedTimestamp`). The API can't filter by update time, so each run fetches the full list and passes on only rows past the saved watermark. Unchanged countries are not rewritten.
+- **Missing-field check for REST Countries.** The API ignores field names it doesn't know, so a contract path that no record on the first page has fails the read, naming the path.
+- **Fail fast on errors a retry can't fix.** Config, contract, data, permission and HTTP 4xx errors (except 408 and 429) fail the task with `AirflowFailException` instead of using up its retries. Connection problems and everything else are still retried. The rules are in `include/sync/errors.py`.
+- **Two connector error kinds.** `ConnectorValidationError` (a config, contract or data problem, never retried) and `ConnectorConnectionError` (the system couldn't be reached, retried). Each error names the side it came from (`source` or `destination`).
+- **`include/models/`** holds the shapes every layer shares: `SourceColumn`, `TargetColumn`, `Contract`, `TableSchema`, `Row` and `SchemaError`.
+- **`include/parsers/`** turns a raw JSON or text value into its contract type (`integer`, `timestamp`, `epoch_seconds`, `flag` and the rest) for the API, S3 and Kafka sources. The type mapper checks at load time that every type an API table maps has a parser.
+- **New contract type `epoch_seconds`** (Unix seconds → UTC timestamp, `timestamptz` in Postgres).
+
+## Changed
+
+- **Removed `include/connectors/records.py`.** Each connector now keeps its own record-to-row and JSON serialization helpers in its `extract.py` or `load.py`. Type parsing moved to `include/parsers/`.
+- **S3 and Kafka contracts use the contract type names** (`integer`, `number`, `boolean`), not database type names such as `bigint` or `double`. An unknown type now fails the read.
+
 ## [1.0.0] - 2026-12-27
 
 **Contributors:** Rodgers Nyangweso
