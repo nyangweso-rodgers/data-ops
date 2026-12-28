@@ -120,6 +120,7 @@ class FakeServer:
         # Existing relations: columns as format_type prints them, and the primary key
         self.columns = {'"public"."orders"': [("id", "bigint")]}
         self.keys = {'"public"."orders"': ["id"]}
+        self.synced = 0  # What count_synced's query finds
 
     def cursor(self):
         return self
@@ -147,6 +148,8 @@ class FakeServer:
         found = {"pg_database": self.databases, "information_schema.schemata": self.schemas,
                  "information_schema.tables": self.tables}
         self._row = next(((1,) for table, names in found.items() if table in sql and params[-1] in names), None)
+        if sql.startswith("SELECT count(*)"):
+            self._row = (self.synced,)
 
     def fetchone(self):
         return self._row
@@ -320,3 +323,16 @@ def test_a_new_contract_column_is_added_to_an_existing_table(server, monkeypatch
     schema = TableSchema([], [TargetColumn("id", "bigint", nullable=False), TargetColumn("email", "text")])
     load.PostgresSink(ConnParams()).prepare(Endpoint("reporting", "public", "orders"), schema, "upsert", ["id"])
     assert 'ALTER TABLE "public"."orders" ADD COLUMN IF NOT EXISTS "email" text' in server.sql
+
+
+def test_keyed_tables_have_one_row_per_key_and_count_the_runs_rows(server, monkeypatch):
+    monkeypatch.setattr(load, "connect", lambda conn, database=None, schema=None: server)
+    schema = TableSchema([], [TargetColumn("id", "bigint", nullable=False),
+                              TargetColumn("_sync_at", "timestamptz", auto_generated=True)])
+    server.columns['"public"."orders"'].append(("_sync_at", "timestamp with time zone"))
+    sink = load.PostgresSink(ConnParams())
+    sink.prepare(Endpoint("reporting", "public", "orders"), schema, "upsert", ["id"])
+    assert sink.one_row_per_key("append", ["id"]) and not sink.one_row_per_key("upsert", [])
+    server.synced = 258
+    assert sink.count_synced("the run's value") == 258
+    assert server.sql[-1] == 'SELECT count(*) FROM "public"."orders" WHERE "_sync_at" = %s'

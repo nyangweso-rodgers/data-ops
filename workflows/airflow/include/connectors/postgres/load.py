@@ -18,6 +18,7 @@ the same transaction, read back and dropped.
 """
 
 import logging
+from datetime import datetime
 from typing import List, Optional
 
 from include.connectors.base import (
@@ -91,6 +92,7 @@ class PostgresSink(SinkConnector):
         self._db = None
         self._mode: Optional[WriteMode] = None
         self._columns: List[str] = []
+        self._sync_at_column: Optional[str] = None  # The runner's _sync_at
         self._schema_name: Optional[str] = None  # None = the session's search_path
         self._table = ""
         self._target = ""
@@ -107,6 +109,7 @@ class PostgresSink(SinkConnector):
         self._db = connect(self.conn, database, endpoint.schema)
         self._mode = mode
         self._columns = [c.name for c in schema.target_columns]
+        self._sync_at_column = next((c.name for c in schema.target_columns if c.auto_generated), None)
         self._schema_name, self._table = endpoint.schema, endpoint.table
         self._target = qualified(self._schema_name, self._table)
 
@@ -187,6 +190,20 @@ class PostgresSink(SinkConnector):
                 logger.info("Adding column %s %s to %s", col.name, col.type, self._target)
                 cur.execute(f"ALTER TABLE {self._target} ADD COLUMN IF NOT EXISTS {quote_ident(col.name)} {col.type}")
         return [c.name for c in added]
+
+    # --- Key checks (include/sync/keys.py) ---
+
+    def one_row_per_key(self, mode: WriteMode, primary_key: List[str]) -> bool:
+        """A table with a primary_key has a PRIMARY KEY constraint - one row per key in every mode"""
+        return bool(primary_key)
+
+    def count_synced(self, sync_at: datetime) -> Optional[int]:
+        if not self._sync_at_column:
+            return None
+        with self._db.cursor() as cur:
+            cur.execute(f"SELECT count(*) FROM {self._target} WHERE {quote_ident(self._sync_at_column)} = %s",
+                        (sync_at,))
+            return cur.fetchone()[0]
 
     # --- Writing ---
 

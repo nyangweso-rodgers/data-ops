@@ -27,6 +27,7 @@ what ReplacingMergeTree de-duplicates on.
 """
 
 import logging
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from include.connectors.base import (
@@ -87,6 +88,7 @@ class ClickHouseSink(SinkConnector):
         self._client = None
         self._mode: Optional[WriteMode] = None
         self._columns: List[str] = []
+        self._sync_at_column: Optional[str] = None  # The runner's _sync_at
         self._database = ""
         self._table = ""
         self._write_table = ""  # = _table, or the staging table in replace mode
@@ -105,6 +107,7 @@ class ClickHouseSink(SinkConnector):
         self._mode = mode
         self._table = endpoint.table
         self._columns = [c.name for c in schema.target_columns]
+        self._sync_at_column = next((c.name for c in schema.target_columns if c.auto_generated), None)
         target = qualified(self._database, self._table)
 
         if not self.create_table(schema, options):
@@ -172,6 +175,24 @@ class ClickHouseSink(SinkConnector):
             logger.info("Adding column %s %s to %s", col.name, col.type, target)
             self._client.command(f"ALTER TABLE {target} ADD COLUMN IF NOT EXISTS {quote_ident(col.name)} {col.type}")
         return [c.name for c in added]
+
+    # --- Key checks (include/sync/keys.py) ---
+
+    def one_row_per_key(self, mode: WriteMode, primary_key: List[str]) -> bool:
+        """Only upserts: a ReplacingMergeTree keeps one row per ORDER BY key; append keeps every row"""
+        return mode == "upsert"
+
+    def count_synced(self, sync_at: datetime) -> Optional[int]:
+        """FINAL: counted as merged, so rows that will collapse later already count as one"""
+        if not self._sync_at_column:
+            return None
+        utc = sync_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")
+        result = self._client.query(
+            f"SELECT count() FROM {qualified(self._database, self._table)} FINAL "
+            f"WHERE {quote_ident(self._sync_at_column)} = toDateTime64(%(sync_at)s, 6, 'UTC')",
+            parameters={"sync_at": utc},
+        )
+        return int(result.result_rows[0][0])
 
     # --- Writing ---
 

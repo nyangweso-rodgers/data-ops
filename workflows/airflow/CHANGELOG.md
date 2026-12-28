@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.0] - 2026-12-28
+
+**Contributors:** Rodgers Nyangweso
+
+## Added
+
+- **Duplicate-key check per batch.** Before each write, a batch that repeats a `primary_key` value, or has a null in a key column, fails with `DuplicateKeyError`, naming the values and their counts (e.g. `'' ×2`). Postgres would otherwise refuse the batch without naming the key, and MySQL or ClickHouse would silently keep one row.
+- **End-of-run count for upserts.** After an upsert run, the rows carrying the run's `_sync_at` must number as many as the rows written. Fewer means rows with the same key collapsed across batches, which no single batch shows. The count runs after the sink finalizes and before the source commits and the watermark is saved, so the next run re-reads the same rows. No keys are held in memory.
+- **Sinks say whether their table keeps one row per key** (`one_row_per_key()`): Postgres and MySQL whenever `primary_key` is set; ClickHouse for upserts only. BigQuery, Kafka and S3 keep every version and are not checked. Postgres, MySQL and ClickHouse count the run's rows with `count_synced()`; ClickHouse counts with `FINAL`.
+
+## Changed
+
+- **Duplicate keys are never retried.** `DuplicateKeyError` is a data or config problem, so the task fails at once. The pipeline never de-duplicates: the fix is a key that is unique in the source.
+
 ## [1.2.0] - 2026-12-28
 
 **Contributors:** Rodgers Nyangweso

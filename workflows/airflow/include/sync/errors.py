@@ -35,7 +35,7 @@ from typing import Iterator, Optional
 DBAPI_NOT_RETRYABLE = {"DataError", "IntegrityError", "ProgrammingError", "NotSupportedError"}
 # The project's own errors - all describe a config, contract or code problem
 PROJECT_ERRORS = {"PipelineConfigError", "ConnectionRegistryError", "SchemaError", "MappingError",
-                  "TransformError", "ConnectorValidationError", "ParseError"}
+                  "TransformError", "ConnectorValidationError", "ParseError", "DuplicateKeyError"}
 RETRYABLE_ERRORS = {"ConnectorConnectionError"}  # A connector's own verdict: worth another attempt
 PG_REFUSED_CLASSES = ("28", "3D")  # SQLSTATE: invalid authorization, invalid catalog (database) name
 MYSQL_REFUSED_CODES = {1044, 1045, 1049}  # Access denied to database, access denied (login), unknown database

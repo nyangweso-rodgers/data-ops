@@ -251,3 +251,19 @@ def test_a_drifted_table_fails_before_anything_changes(monkeypatch, existing, so
 ])
 def test_order_by_key(expressions, key):
     assert load.order_by_key(expressions) == key
+
+
+def test_only_upserts_have_one_row_per_key_and_the_count_is_final(client):
+    from datetime import datetime, timedelta, timezone
+
+    sink = load.ClickHouseSink(ConnParams())
+    sink.prepare(Endpoint("db", None, "orders", options=OPTIONS), SCHEMA, "upsert", ["id"])
+    assert sink.one_row_per_key("upsert", ["id"]) and not sink.one_row_per_key("append", ["id"])
+    client.query = lambda sql, parameters=None: (client.queries.append((sql, parameters))
+                                                 or SimpleNamespace(result_rows=[(3,)]))
+    eat = timezone(timedelta(hours=3))
+    assert sink.count_synced(datetime(2026, 12, 28, 15, 0, 0, 123456, tzinfo=eat)) == 3
+    sql, params = client.queries[-1]
+    assert sql == ("SELECT count() FROM `db`.`orders` FINAL "
+                   "WHERE `_sync_at` = toDateTime64(%(sync_at)s, 6, 'UTC')")
+    assert params == {"sync_at": "2026-12-28 12:00:00.123456"}  # In UTC

@@ -77,6 +77,10 @@ The rules that hold everywhere:
   Postgres schemas and BigQuery datasets are created. A missing database is created only on a connection with
   `create_database: true` (the local test connections).
 - **Every row carries `_sync_at`**, one value per run.
+- **One row per key, checked.** Where the table keeps one row per `primary_key` value, a batch that
+  repeats a key, or has a null in it, fails before it is written, naming the values. After an
+  upsert run, the rows carrying the run's `_sync_at` must be as many as it wrote: fewer means rows
+  of the same key collapsed across batches. Nothing is ever de-duplicated by the pipeline.
 - **Watermarks** for incremental tables live in the `dataflow_sync_state` table in Airflow's own
   Postgres (`airflow_metadata_db`: the local container in dev, RDS in prod), keyed by each table's
   state key.

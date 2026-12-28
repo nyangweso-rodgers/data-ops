@@ -68,6 +68,8 @@ class FakeCursor:
             self._rows = [(name,) for name in self.db.columns]
         elif "KEY_COLUMN_USAGE" in sql:
             self._rows = [(k,) for k in self.db.key]
+        elif sql.startswith("SELECT COUNT(*)"):
+            self._rows = [(self.db.synced,)]
         else:
             self._rows = []
 
@@ -87,6 +89,7 @@ class FakeDB:
         self.missing = False  # The database create_database looks for doesn't exist
         self.table_exists = False
         self.columns, self.key = {"id": "bigint"}, ["id"]  # The existing table, as information_schema shows it
+        self.synced = 0  # What count_synced's query finds
 
     def cursor(self):
         return FakeCursor(self)
@@ -279,3 +282,14 @@ def test_a_drifted_table_fails_before_anything_changes(db, columns, key, problem
 ])
 def test_mysql_type_spelling(spelled, expected):
     assert load.mysql_type(spelled) == expected
+
+
+def test_keyed_tables_have_one_row_per_key_and_count_the_runs_rows(db):
+    schema = TableSchema([], [TargetColumn("id", "bigint", nullable=False),
+                              TargetColumn("_sync_at", "datetime(6)", auto_generated=True)])
+    sink = load.MySQLSink(ConnParams())
+    sink.prepare(Endpoint("rep", None, "t"), schema, "upsert", ["id"])
+    assert sink.one_row_per_key("replace", ["id"]) and not sink.one_row_per_key("append", [])
+    db.synced = 12
+    assert sink.count_synced("the run's value") == 12
+    assert db.sql[-1] == "SELECT COUNT(*) FROM `rep`.`t` WHERE `_sync_at` = %s"

@@ -21,6 +21,7 @@ table would let MySQL spell the contract's types itself, but needs CREATE TEMPOR
 import json
 import logging
 import re
+from datetime import datetime
 from typing import List, Optional
 
 from include.connectors.base import (
@@ -113,6 +114,7 @@ class MySQLSink(SinkConnector):
         self._table = ""
         self._target = ""
         self._columns: List[str] = []
+        self._sync_at_column: Optional[str] = None  # The runner's _sync_at
         self._write_target = ""
         self._insert_sql = ""
 
@@ -127,6 +129,7 @@ class MySQLSink(SinkConnector):
         self._mode = mode
         self._table = endpoint.table
         self._columns = [c.name for c in schema.target_columns]
+        self._sync_at_column = next((c.name for c in schema.target_columns if c.auto_generated), None)
         self._target = target = qualified(self._database, self._table)
 
         if not self.create_table(schema, primary_key):
@@ -193,6 +196,20 @@ class MySQLSink(SinkConnector):
                 logger.info("Adding column %s %s to %s", col.name, col.type, self._target)
                 cur.execute(f"ALTER TABLE {self._target} ADD COLUMN {quote_ident(col.name)} {col.type}")
         return [c.name for c in added]
+
+    # --- Key checks (include/sync/keys.py) ---
+
+    def one_row_per_key(self, mode: WriteMode, primary_key: List[str]) -> bool:
+        """A table with a primary_key has a PRIMARY KEY constraint - one row per key in every mode"""
+        return bool(primary_key)
+
+    def count_synced(self, sync_at: datetime) -> Optional[int]:
+        if not self._sync_at_column:
+            return None
+        with self._db.cursor() as cur:  # The same value write() sent, so it compares equal
+            cur.execute(f"SELECT COUNT(*) FROM {self._target} WHERE {quote_ident(self._sync_at_column)} = %s",
+                        (_to_mysql(sync_at),))
+            return cur.fetchone()[0]
 
     # --- Writing ---
 

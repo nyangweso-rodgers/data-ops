@@ -7,7 +7,9 @@ Runs one TableSpec (built and validated by include/loaders/config.py) end to end
     source  → stream batches keyed by source column names
     transform → the route's transforms: (include/transforms/) - hash/mask/filter, in order
     rename  → source column → target column, + _sync_at
+    keys    → a sink with one row per key: no key twice in a batch (include/sync/keys.py)
     sink    → prepare (create/evolve table) → write per batch → finalize
+    count   → upserts: the rows carrying this run's _sync_at = the rows written (keys.py)
     commit  → source.commit() (sources with their own position, e.g. Kafka offsets)
     state   → save the max incremental value seen, only after finalize succeeds
 
@@ -35,6 +37,7 @@ from include.connectors.base import (
 from include.loaders.config import SCHEMAS_ROOT, SQL_ROOT, EndpointSpec, TableSpec
 from include.loaders.schema import SYNC_AT_COLUMN, load_schema
 from include.models import Row, TableSchema
+from include.sync.keys import check_batch_keys, check_synced_count
 from include.sync.state import StateStore, max_watermark
 
 logger = logging.getLogger(__name__)
@@ -126,6 +129,7 @@ def run(
                              schema, mode, primary_key)
             except TableDriftError as e:  # The sink names the table; the runner knows its watermark
                 raise TableDriftError(f"{e}\n{_reload_hint(spec, incremental_key, mode)}", side="destination") from e
+            unique_key = primary_key if sink.one_row_per_key(mode, primary_key) else []
         try:
             for batch in read_on_side(source.read(request)):
                 batches += 1
@@ -135,14 +139,18 @@ def run(
                 rows = pipeline.apply(batch)
                 rows_dropped += len(batch) - len(rows)
                 if rows:
+                    target_rows = to_target_rows(rows, schema, sync_at)
+                    check_batch_keys(target_rows, unique_key, spec.state_key, batches)
                     with on_side("destination"):
-                        rows_written += sink.write(to_target_rows(rows, schema, sync_at))
+                        rows_written += sink.write(target_rows)
                 logger.info("Batch %d: %d rows, %d kept (total read %d)", batches, len(batch), len(rows), rows_read)
         except BaseException:
             sink.finalize(success=False)
             raise
         with on_side("destination"):
             sink.finalize(success=True)
+            if mode == "upsert" and unique_key and rows_written:  # Before the source commits: a failure re-reads
+                check_synced_count(rows_written, sink.count_synced(sync_at), unique_key, spec.state_key)
         with on_side("source"):
             source.commit()  # e.g. Kafka offsets - only once the data is safely in the sink
 

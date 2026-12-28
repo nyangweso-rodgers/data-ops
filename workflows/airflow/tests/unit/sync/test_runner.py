@@ -16,6 +16,7 @@ from include.connectors.base import (
 from include.loaders.config import EndpointSpec, TableSpec
 from include.loaders.schema import SYNC_AT_COLUMN
 from include.sync import runner
+from include.sync.keys import DuplicateKeyError
 from include.sync.state import SyncState
 from include.transforms import TransformError
 
@@ -259,6 +260,55 @@ def test_a_connector_error_gets_the_side_it_came_from(make_connectors, side):
     with pytest.raises(ConnectorConnectionError) as raised:
         _run(source=source, sink=sink)
     assert raised.value is error and error.side == side
+
+
+class KeyedSink(FakeSink):
+    """A sink with one row per key (as Postgres with a PRIMARY KEY), that reports `synced` after the run"""
+
+    def __init__(self, synced=None):
+        super().__init__()
+        self.synced, self.counted = synced, None
+
+    def one_row_per_key(self, mode, primary_key):
+        return bool(primary_key)
+
+    def count_synced(self, sync_at):
+        self.counted = sync_at
+        return len(self.rows) if self.synced is None else self.synced
+
+
+def test_a_batch_repeating_a_key_fails_before_the_write():
+    t1 = datetime(2026, 1, 1)
+    sink, state = KeyedSink(), FakeState()
+    with pytest.raises(DuplicateKeyError, match=r"rows in batch 2 share a primary key \['id'\]: 2 ×2"):
+        _run(state=state, source=FakeSource([[_row(1, t1)], [_row(2, t1), _row(2, t1)]]), sink=sink)
+    assert [r["id"] for r in sink.rows] == [1]  # Batch 1 only
+    assert sink.finalized is False and state.saved is None
+
+
+def test_a_sink_that_keeps_versions_is_not_checked():
+    t1 = datetime(2026, 1, 1)
+    sink = FakeSink()  # one_row_per_key: False (e.g. BigQuery append, a Kafka topic)
+    _run(source=FakeSource([[_row(2, t1), _row(2, t1)]]), sink=sink)
+    assert len(sink.rows) == 2
+
+
+def test_rows_collapsed_across_batches_fail_the_run_and_keep_the_watermark():
+    t1, t2 = datetime(2026, 1, 1), datetime(2026, 1, 2)
+    sink, state = KeyedSink(synced=1), FakeState()  # 2 rows written, 1 carries the run's _sync_at
+    with pytest.raises(DuplicateKeyError, match="the run wrote 2 rows but only 1 carry its _sync_at"):
+        _run(state=state, source=FakeSource([[_row(1, t1)], [_row(1, t2)]]), sink=sink)
+    assert sink.finalized is True and state.saved is None  # The next run re-reads from the old watermark
+
+
+def test_the_count_uses_the_runs_sync_at_and_only_runs_for_upserts():
+    sink = KeyedSink()
+    result = _run(source=FakeSource([[_row(1, datetime(2026, 1, 1))]]), sink=sink)
+    assert sink.counted == result.sync_at
+
+    sink = KeyedSink(synced=0)  # Would fail an upsert - append doesn't collapse rows, so it isn't counted
+    _run(spec=replace(SPEC, write_mode="append"), source=FakeSource([[_row(1, datetime(2026, 1, 1))]]), sink=sink)
+    assert sink.counted is None
 
 
 def test_a_drifted_table_names_the_watermark_to_delete():

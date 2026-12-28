@@ -245,6 +245,23 @@ class SinkConnector(ABC):
     def finalize(self, success: bool) -> None:
         """Publish (replace: swap staging in) or clean up after a failure"""
 
+    def one_row_per_key(self, mode: WriteMode, primary_key: List[str]) -> bool:
+        """
+        Whether this sink's table holds one row per primary_key value in this mode - then the
+        runner fails a batch that repeats a key (include/sync/keys.py). Each sink answers for
+        itself: a PRIMARY KEY constraint (Postgres, MySQL) or a de-duplicating engine (ClickHouse
+        upsert) says yes; append-only tables (BigQuery) and compacted topics (Kafka) keep versions.
+        """
+        return False
+
+    def count_synced(self, sync_at: Any) -> Optional[int]:
+        """
+        After an upsert run: the rows in the table that carry this run's _sync_at - fewer than
+        the run wrote means rows collapsed into one another (a key repeated across batches).
+        None = this sink can't count them; the runner then skips the check.
+        """
+        return None
+
     def close(self) -> None:  # noqa: B027 - optional hook, no-op by default
         """Release resources - must be idempotent"""
 

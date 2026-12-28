@@ -188,6 +188,30 @@ Types are compared as each database spells them, so `varchar(50)` and
 Nullability isn't compared - added columns are always nullable. S3 and Kafka have no table
 to check.
 
+## One row per key
+
+A table keyed by `primary_key` must get one row per key. The runner checks it
+(`include/sync/keys.py`) wherever the sink says its table keeps one row per key -
+`one_row_per_key(mode, primary_key)`:
+
+| sink | one row per key | why |
+|---|---|---|
+| postgres, mysql | whenever `primary_key` is set | a `PRIMARY KEY` constraint |
+| clickhouse | upsert only | `ReplacingMergeTree` keeps one row per ORDER BY key; append keeps every row |
+| bigquery, kafka, s3 | never | append-only tables, compacted topics and files keep every version |
+
+- **Per batch, before the write:** a key value twice in one batch, or a null in a key column,
+  fails the batch, naming the values (`'' ×8, 'TZA' ×2`). Postgres would otherwise refuse it
+  without naming the key, and MySQL / ClickHouse would silently keep one row.
+- **After an upsert run:** `count_synced(sync_at)` counts the rows that carry this run's
+  `_sync_at` (ClickHouse: with `FINAL`). Fewer than the run wrote means rows of one key collapsed
+  across batches. The check runs after the sink finalized and before the source commits and the
+  watermark is saved, so the next run re-reads the same rows. No keys are held in memory.
+
+Both raise `DuplicateKeyError` - a data or config problem, never retried. The fix is a key that
+is unique in the source. One known false alarm for the count: a source sending rows older than
+the stored ones (the version check keeps the stored row) looks the same.
+
 ## Source options
 
 No source option has a default. Every value a source reads is **required** (in bold below).
