@@ -8,7 +8,14 @@ from dataclasses import replace
 
 import pytest
 
-from include.connectors.base import ConnectorError, ConnParams, Endpoint, ReadRequest, check_version_column
+from include.connectors.base import (
+    ConnectorError,
+    ConnParams,
+    Endpoint,
+    ReadRequest,
+    TableDriftError,
+    check_version_column,
+)
 from include.connectors.postgres import client as pg_client
 from include.connectors.postgres import extract, load
 from include.models import SourceColumn, TableSchema, TargetColumn
@@ -105,9 +112,14 @@ class OperationalError(Exception):
 class FakeServer:
     """One Postgres server as the client functions see it: what exists, every statement run"""
 
+    SPELLING = {"timestamptz": "timestamp with time zone", "varchar(50)": "character varying(50)"}
+
     def __init__(self):
         self.databases, self.schemas, self.tables = {"reporting"}, {"public"}, {"orders"}
         self.sql, self.closed, self.autocommit, self.dbname = [], False, False, None
+        # Existing relations: columns as format_type prints them, and the primary key
+        self.columns = {'"public"."orders"': [("id", "bigint")]}
+        self.keys = {'"public"."orders"': ["id"]}
 
     def cursor(self):
         return self
@@ -120,6 +132,18 @@ class FakeServer:
 
     def execute(self, sql, params=()):
         self.sql.append(sql)
+        self._rows = []
+        if sql.startswith('CREATE TABLE IF NOT EXISTS "pg_temp".'):  # The drift probe: Postgres spells the types
+            relation, body = sql[len("CREATE TABLE IF NOT EXISTS "):].split(" (\n    ", 1)
+            defs = [d.split(" ", 1) for d in body.removesuffix("\n)").split(",\n    ")]
+            spelled = [(n.strip('"'), t.replace(" NOT NULL", "")) for n, t in defs]
+            self.columns[relation] = [(n, self.SPELLING.get(t, t)) for n, t in spelled]
+        elif "pg_index" in sql:
+            self._rows = [(k,) for k in self.keys.get(params[0], [])]
+        elif "pg_attribute" in sql:
+            self._rows = list(self.columns.get(params[0], []))
+        elif "information_schema.columns" in sql:
+            self._rows = [(name,) for name, _ in self.columns.get(f'"{params[0]}"."{params[1]}"', [])]
         found = {"pg_database": self.databases, "information_schema.schemata": self.schemas,
                  "information_schema.tables": self.tables}
         self._row = next(((1,) for table, names in found.items() if table in sql and params[-1] in names), None)
@@ -128,7 +152,7 @@ class FakeServer:
         return self._row
 
     def fetchall(self):
-        return []  # No columns yet - add_columns adds them all
+        return self._rows
 
     def commit(self):
         pass
@@ -261,3 +285,38 @@ def test_sink_and_source_need_the_pipelines_database(server):
     source = extract.PostgresSource(ConnParams(database="other"))
     with pytest.raises(ConnectorError, match="Postgres source 't' names no database - set source.database"):
         list(source.read(ReadRequest(Endpoint(None, "public", "t"), COLS, 100)))
+
+
+def test_an_existing_table_that_matches_passes_whatever_the_spelling(server, monkeypatch):
+    """varchar(50) / timestamptz in the contract, character varying(50) / timestamp with time zone in the table"""
+    monkeypatch.setattr(load, "connect", lambda conn, database=None, schema=None: server)
+    server.columns['"public"."orders"'] = [("id", "bigint"), ("name", "character varying(50)"),
+                                           ("_sync_at", "timestamp with time zone")]
+    schema = TableSchema([], [TargetColumn("id", "bigint", nullable=False), TargetColumn("name", "varchar(50)"),
+                              TargetColumn("_sync_at", "timestamptz")])
+    load.PostgresSink(ConnParams()).prepare(Endpoint("reporting", "public", "orders"), schema, "upsert", ["id"])
+    assert 'DROP TABLE IF EXISTS "pg_temp"."orders__dataflow_drift"' in server.sql  # The probe is cleaned up
+
+
+@pytest.mark.parametrize("columns, key, contract, problem", [
+    ([("id", "bigint"), ("name", "text")], ["id"], [("id", "bigint"), ("name", "integer")],
+     "column 'name' is text in the table, integer in the contract"),
+    ([("id", "bigint"), ("old_name", "text")], ["id"], [("id", "bigint")],
+     r"columns the contract doesn't \(renamed or removed\): \['old_name'\]"),
+    ([("id", "bigint"), ("name", "text")], ["name"], [("id", "bigint"), ("name", "text")],
+     r"primary key is \['name'\] in the table, \['id'\] in the config"),
+])
+def test_a_drifted_table_fails_before_anything_changes(server, monkeypatch, columns, key, contract, problem):
+    monkeypatch.setattr(load, "connect", lambda conn, database=None, schema=None: server)
+    server.columns['"public"."orders"'], server.keys['"public"."orders"'] = columns, key
+    schema = TableSchema([], [TargetColumn(n, t, nullable=n != "id") for n, t in contract])
+    with pytest.raises(TableDriftError, match=problem):
+        load.PostgresSink(ConnParams()).prepare(Endpoint("reporting", "public", "orders"), schema, "upsert", ["id"])
+    assert not any(s.startswith("ALTER TABLE") for s in server.sql)  # Never retyped, dropped or added to
+
+
+def test_a_new_contract_column_is_added_to_an_existing_table(server, monkeypatch):
+    monkeypatch.setattr(load, "connect", lambda conn, database=None, schema=None: server)
+    schema = TableSchema([], [TargetColumn("id", "bigint", nullable=False), TargetColumn("email", "text")])
+    load.PostgresSink(ConnParams()).prepare(Endpoint("reporting", "public", "orders"), schema, "upsert", ["id"])
+    assert 'ALTER TABLE "public"."orders" ADD COLUMN IF NOT EXISTS "email" text' in server.sql

@@ -11,6 +11,7 @@ from include.connectors.base import (
     ConnectorValidationError,
     SinkConnector,
     SourceConnector,
+    TableDriftError,
 )
 from include.loaders.config import EndpointSpec, TableSpec
 from include.loaders.schema import SYNC_AT_COLUMN
@@ -258,6 +259,21 @@ def test_a_connector_error_gets_the_side_it_came_from(make_connectors, side):
     with pytest.raises(ConnectorConnectionError) as raised:
         _run(source=source, sink=sink)
     assert raised.value is error and error.side == side
+
+
+def test_a_drifted_table_names_the_watermark_to_delete():
+    drift = TableDriftError("orders no longer matches its contract:\n  - column 'id' is ...", side="destination")
+    with pytest.raises(TableDriftError) as raised:
+        _run(sink=FailingSink(drift, on="prepare"))
+    assert str(raised.value).startswith("orders no longer matches its contract")
+    assert f"the row state_key = '{SPEC.state_key}' of the sync-state table" in str(raised.value)
+    assert raised.value.__cause__ is drift and raised.value.side == "destination"
+
+
+def test_a_drifted_replace_table_has_no_watermark_to_delete():
+    drift = TableDriftError("orders no longer matches its contract", side="destination")
+    with pytest.raises(TableDriftError, match="It has no watermark to delete"):
+        _run(spec=replace(SPEC, write_mode="replace"), sink=FailingSink(drift, on="prepare"))
 
 
 def test_a_side_the_connector_named_is_kept():

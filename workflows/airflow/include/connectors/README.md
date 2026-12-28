@@ -140,7 +140,7 @@ The databases share names, so callers never care which database they talk to:
 | level | where | what |
 |---|---|---|
 | connection | `<db>/client.py`, module functions | `get_conn_config`, `connect`, `connection` (a context manager that always closes), `validate_conn` (used by `make connections`), `create_database` (mysql, postgres, clickhouse), `create_schema` (postgres; bigquery = the dataset) |
-| table | `<db>/load.py`, methods of the sink | `table_exists()`, `create_table(...)` (from the contract, if missing), `add_columns(schema)` (new contract columns, add-only) |
+| table | `<db>/load.py`, methods of the sink | `table_exists()`, `create_table(...)` (from the contract, if missing), `check_drift(...)` (an existing table still matches its contract), `add_columns(schema)` (new contract columns, add-only) |
 
 The connection functions are module functions because the source, the sink, the watermark store
 (`include/sync/state.py`) and `make connections` all use them. The table methods belong to the
@@ -154,6 +154,39 @@ other. An existing table is never dropped or retyped. Missing schemas and BigQue
 are always created. A missing **database** is created only on a connection with
 `create_database: true`, which only the local test connections set. Elsewhere it fails the
 run, so a typo in `database` can't quietly fill a new database.
+
+## Contracts only grow: the drift check
+
+Every run of a SQL sink (postgres, mysql, clickhouse, bigquery) compares an existing table with
+its contract before writing anything. Contracts are forward-compatible only:
+
+| change in the contract | what the run does |
+|---|---|
+| a new column | adds it (nullable) and carries on |
+| a column's type changed | fails: `column 'x' is text in the table, integer in the contract` |
+| a column renamed or removed | fails, naming the table's columns the contract no longer has |
+| the key changed (`primary_key`; ClickHouse: `order_by`) | fails, showing both keys |
+
+A failure is a `TableDriftError` - a validation error, so the task fails at once without
+retries. Nothing is altered: the pipeline never retypes, renames or drops a column. To take
+the change, drop the table, delete its watermark (the error names its `state_key` in
+`dataflow_sync_state`), and rerun: the table is recreated from the contract and fully
+reloaded. Otherwise put the contract back.
+
+Types are compared as each database spells them, so `varchar(50)` and
+`character varying(50)` are the same type:
+
+- **postgres** - `format_type()` from `pg_attribute`. The contract's columns are created as a
+  temporary table in the same transaction, read back the same way, and dropped.
+- **mysql** - `information_schema.COLUMNS.COLUMN_TYPE`, both sides through `mysql_type()` (lower
+  case, int display widths dropped, `integer` → `int`, `boolean` → `tinyint(1)`).
+- **clickhouse** - `system.columns`, and the server's own spelling of the contract's types
+  (`toTypeName(defaultValueOfTypeName(...))`). The key is `system.tables.sorting_key`.
+- **bigquery** - the table's schema, both sides through `bigquery_type()` (`INTEGER` → `INT64`,
+  `REPEATED` → `ARRAY<>`, precision as `NUMERIC(p,s)`). No key: BigQuery tables here have none.
+
+Nullability isn't compared - added columns are always nullable. S3 and Kafka have no table
+to check.
 
 ## Source options
 

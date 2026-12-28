@@ -30,6 +30,7 @@ from include.connectors.base import (
     ReadRequest,
     SinkConnector,
     SourceConnector,
+    TableDriftError,
 )
 from include.loaders.config import SCHEMAS_ROOT, SQL_ROOT, EndpointSpec, TableSpec
 from include.loaders.schema import SYNC_AT_COLUMN, load_schema
@@ -120,8 +121,11 @@ def run(
         # Upserts never put an older copy back: the incremental_key is the version column
         version_column = schema.source_column(incremental_key).target if incremental_key and mode == "upsert" else None
         with on_side("destination"):
-            sink.prepare(_endpoint(spec.sink, spec.sink_options, read=False, version_column=version_column),
-                         schema, mode, primary_key)
+            try:
+                sink.prepare(_endpoint(spec.sink, spec.sink_options, read=False, version_column=version_column),
+                             schema, mode, primary_key)
+            except TableDriftError as e:  # The sink names the table; the runner knows its watermark
+                raise TableDriftError(f"{e}\n{_reload_hint(spec, incremental_key, mode)}", side="destination") from e
         try:
             for batch in read_on_side(source.read(request)):
                 batches += 1
@@ -195,3 +199,11 @@ def _endpoint(side: EndpointSpec, options: Dict[str, Any], read: bool,
         options=dict(options or {}),
         version_column=version_column,
     )
+
+
+def _reload_hint(spec: TableSpec, incremental_key: Optional[str], mode: str) -> str:
+    """Which watermark a drifted table's reload has to delete - without it the reload starts past the old rows"""
+    if incremental_key and mode != "replace":
+        return (f"Its watermark: the row state_key = '{spec.state_key}' of the sync-state table "
+                "(<metadata schema>.dataflow_sync_state).")
+    return "It has no watermark to delete (no incremental_key, or replace mode)."

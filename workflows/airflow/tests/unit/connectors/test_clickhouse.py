@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from include.connectors.base import ConnectorError, ConnParams, Endpoint, ReadRequest
+from include.connectors.base import ConnectorError, ConnParams, Endpoint, ReadRequest, TableDriftError
 from include.connectors.clickhouse import client as ch_client
 from include.connectors.clickhouse import extract, load
 from include.models import SourceColumn, TableSchema, TargetColumn
@@ -18,10 +18,12 @@ OPTIONS = {"engine": "ReplacingMergeTree(updated_at)", "order_by": ["id"], "part
 
 
 class FakeClient:
-    def __init__(self, existing_columns=("id", "updated_at"), blocks=(), databases=("default", "db"), tables=()):
+    def __init__(self, existing_columns=(("id", "UInt64"), ("updated_at", "DateTime64(3, 'UTC')")), blocks=(),
+                 databases=("default", "db"), tables=(), sorting_key="id"):
         self.database = "default"
         self.commands, self.inserts, self.queries = [], [], []
-        self.existing, self.blocks, self.closed = list(existing_columns), blocks, False
+        self.existing, self.blocks, self.closed = list(existing_columns), blocks, False  # system.columns (name, type)
+        self.sorting_key = sorting_key  # system.tables.sorting_key of the existing table
         self.databases, self.tables = set(databases), set(tables)  # What exists: names / `db`.`t`
 
     def command(self, sql):
@@ -36,7 +38,14 @@ class FakeClient:
 
     def query(self, sql, parameters=None):
         self.queries.append((sql, parameters))
-        return SimpleNamespace(result_rows=[(c,) for c in self.existing])
+        if "defaultValueOfTypeName" in sql:  # The server spells each type: Decimal(10,0) → Decimal(10, 0)
+            return SimpleNamespace(result_rows=[tuple(t.replace(",", ", ").replace(",  ", ", ")
+                                                      for t in parameters.values())])
+        if "system.tables" in sql:
+            return SimpleNamespace(result_rows=[(self.sorting_key,)])
+        if "name, type" in sql:
+            return SimpleNamespace(result_rows=list(self.existing))
+        return SimpleNamespace(result_rows=[(name,) for name, _ in self.existing])
 
     def insert(self, table, data, column_names, database):
         self.inserts.append((database, table, column_names, data))
@@ -208,3 +217,37 @@ def test_client_name_is_the_session_label():
 def test_secure_false_is_kept():
     conn = replace(CONN, port=9000, extra={**CONN.extra, "secure": False})
     assert ch_client.get_conn_config(conn)["secure"] is False  # False is a value, not "missing"
+
+
+def test_an_existing_table_that_matches_passes_whatever_the_spelling(monkeypatch):
+    """Decimal(10,0) in the contract is Decimal(10, 0) in system.columns - the server spells both"""
+    fake = FakeClient(existing_columns=(("id", "UInt64"), ("amount", "Decimal(10, 0)")), tables=("`db`.`orders`",))
+    monkeypatch.setattr(load, "connect", lambda conn, database=None: fake)
+    schema = TableSchema(COLS, [TargetColumn("id", "UInt64"), TargetColumn("amount", "Decimal(10,0)")])
+    load.ClickHouseSink(ConnParams()).prepare(Endpoint("db", None, "orders", options=OPTIONS), schema, "append", [])
+    assert not any(c.startswith("ALTER TABLE") for c in fake.commands)
+
+
+@pytest.mark.parametrize("existing, sorting_key, problem", [
+    ((("id", "UInt64"), ("updated_at", "String")), "id",
+     "column 'updated_at' is String in the table, DateTime64[(]3, 'UTC'[)] in the contract"),
+    ((("id", "UInt64"), ("updated_at", "DateTime64(3, 'UTC')"), ("old", "String")), "id",
+     r"renamed or removed\): \['old'\]"),
+    ((("id", "UInt64"), ("updated_at", "DateTime64(3, 'UTC')")), "id, updated_at",
+     r"ORDER BY is \['id', 'updated_at'\] in the table, \['id'\] in the config"),
+])
+def test_a_drifted_table_fails_before_anything_changes(monkeypatch, existing, sorting_key, problem):
+    fake = FakeClient(existing_columns=existing, tables=("`db`.`orders`",), sorting_key=sorting_key)
+    monkeypatch.setattr(load, "connect", lambda conn, database=None: fake)
+    with pytest.raises(TableDriftError, match=problem):
+        load.ClickHouseSink(ConnParams()).prepare(Endpoint("db", None, "orders", options=OPTIONS), SCHEMA, "upsert",
+                                                  ["id"])
+    assert not any(c.startswith("ALTER TABLE") for c in fake.commands)
+
+
+@pytest.mark.parametrize("expressions, key", [
+    ("id", ("id",)), ("`id`, toDate(ts)", ("id", "toDate(ts)")), ("tuple()", ()), ("tuple(a, b)", ("a", "b")),
+    ("cityHash64(a, b), c", ("cityHash64(a,b)", "c")),
+])
+def test_order_by_key(expressions, key):
+    assert load.order_by_key(expressions) == key

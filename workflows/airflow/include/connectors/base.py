@@ -22,7 +22,7 @@ The runner (include/sync/runner.py) does the renaming in between.
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterator, List, Literal, Optional
+from typing import Any, Dict, Iterator, List, Literal, Optional, Tuple
 
 from include.models import Row, SourceColumn, TableSchema
 
@@ -50,6 +50,10 @@ class ConnectorValidationError(ConnectorError):
 
 class ConnectorConnectionError(ConnectorError):
     """The system couldn't be reached, or didn't answer in time - it may pass, so it is retried"""
+
+
+class TableDriftError(ConnectorValidationError):
+    """The destination table no longer matches its contract - only a drop and a full reload fixes it"""
 
 
 FIELDS = ("host", "port", "login", "password", "database")
@@ -145,6 +149,47 @@ def check_version_column(endpoint: "Endpoint", columns: List[str], mode: str) ->
         raise ConnectorValidationError(
             f"version column {endpoint.version_column!r} is not a destination column: {columns}")
     return endpoint.version_column
+
+
+@dataclass(frozen=True)
+class TableLayout:
+    """
+    A table's columns and key, as the destination database spells them - read back from the
+    database for the existing table, and put in the same spelling for the contract, so the
+    two compare as plain strings (see each sink's table_layout()).
+    """
+    columns: Dict[str, str]  # Column name → type
+    key: Optional[Tuple[str, ...]] = None  # None = this sink has no key to compare (BigQuery)
+    key_label: str = "primary key"  # What the key is called in this sink (ClickHouse: ORDER BY)
+
+
+def check_drift(target: str, table: TableLayout, contract: TableLayout) -> None:
+    """
+    Fail when an existing destination table no longer matches its contract. Contracts are
+    forward-compatible only: a new column is fine (the sink adds it after this check), but a
+    column whose type changed, a column the contract no longer has (renamed or removed) and a
+    changed key all raise TableDriftError. Nothing is ever retyped or dropped here: the fix is a
+    drop and a full reload, by hand. Nullability isn't compared - added columns are always nullable.
+    """
+    problems = [
+        f"column {name!r} is {table.columns[name]} in the table, {expected} in the contract"
+        for name, expected in contract.columns.items()
+        if name in table.columns and table.columns[name] != expected
+    ]
+    extra = [name for name in table.columns if name not in contract.columns]
+    if extra:
+        problems.append(f"the table has columns the contract doesn't (renamed or removed): {extra}")
+    if contract.key is not None and table.key != contract.key:
+        problems.append(f"{contract.key_label} is {list(table.key or ())} in the table, "
+                        f"{list(contract.key)} in the config")
+    if problems:
+        raise TableDriftError(
+            f"{target} no longer matches its contract:\n  - " + "\n  - ".join(problems) + "\n"
+            "Tables only gain columns - a changed type or key, or a renamed or removed column, is never applied "
+            "to an existing table. To take the change: drop the table, delete its watermark, and rerun (a full "
+            "reload). Otherwise put the contract back.",
+            side="destination",
+        )
 
 
 @dataclass(frozen=True)

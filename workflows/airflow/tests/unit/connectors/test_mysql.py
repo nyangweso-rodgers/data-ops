@@ -7,7 +7,7 @@ from dataclasses import replace
 
 import pytest
 
-from include.connectors.base import ConnectorError, ConnParams, Endpoint, ReadRequest
+from include.connectors.base import ConnectorError, ConnParams, Endpoint, ReadRequest, TableDriftError
 from include.connectors.mysql import client as mysql_client
 from include.connectors.mysql import extract, load
 from include.models import SourceColumn, TableSchema, TargetColumn
@@ -62,8 +62,12 @@ class FakeCursor:
             self._rows = [] if self.db.missing else [(1,)]
         elif "information_schema.TABLES" in sql:
             self._rows = [(1,)] if self.db.table_exists else []
+        elif "COLUMN_TYPE" in sql:
+            self._rows = list(self.db.columns.items())
         elif "information_schema.COLUMNS" in sql:
-            self._rows = [("id",)]
+            self._rows = [(name,) for name in self.db.columns]
+        elif "KEY_COLUMN_USAGE" in sql:
+            self._rows = [(k,) for k in self.db.key]
         else:
             self._rows = []
 
@@ -82,6 +86,7 @@ class FakeDB:
         self.sql, self.many, self.commits, self.rollbacks, self.closed = [], [], 0, 0, False
         self.missing = False  # The database create_database looks for doesn't exist
         self.table_exists = False
+        self.columns, self.key = {"id": "bigint"}, ["id"]  # The existing table, as information_schema shows it
 
     def cursor(self):
         return FakeCursor(self)
@@ -246,3 +251,31 @@ def test_sink_and_source_need_the_pipelines_database(db):
     source = extract.MySQLSource(ConnParams(database="other"))
     with pytest.raises(ConnectorError, match="MySQL source 't' names no database - set source.database"):
         list(source.read(ReadRequest(Endpoint(None, None, "t"), COLS, 100)))
+
+
+def test_an_existing_table_that_matches_passes_whatever_the_spelling(db):
+    """int(11) / tinyint(1) as older MySQL shows them, integer / boolean as a contract may write them"""
+    db.table_exists, db.columns = True, {"id": "int(11)", "active": "tinyint(1)", "name": "VARCHAR(50)"}
+    schema = TableSchema([], [TargetColumn("id", "integer", nullable=False), TargetColumn("active", "boolean"),
+                              TargetColumn("name", "varchar(50)")])
+    load.MySQLSink(ConnParams()).prepare(Endpoint("rep", None, "t"), schema, "upsert", ["id"])
+
+
+@pytest.mark.parametrize("columns, key, problem", [
+    ({"id": "bigint", "name": "text"}, ["id"], "column 'name' is text in the table, varchar[(]50[)] in the contract"),
+    ({"id": "bigint", "name": "varchar(50)", "old": "text"}, ["id"], r"renamed or removed\): \['old'\]"),
+    ({"id": "bigint", "name": "varchar(50)"}, [], r"primary key is \[\] in the table, \['id'\] in the config"),
+])
+def test_a_drifted_table_fails_before_anything_changes(db, columns, key, problem):
+    db.table_exists, db.columns, db.key = True, columns, key
+    with pytest.raises(TableDriftError, match=problem):
+        load.MySQLSink(ConnParams()).prepare(Endpoint("rep", None, "t"), SCHEMA, "upsert", ["id"])
+    assert not any(s.startswith("ALTER TABLE") for s in db.sql)
+
+
+@pytest.mark.parametrize("spelled, expected", [
+    ("INT(11)", "int"), ("integer", "int"), ("bigint(20) unsigned", "bigint unsigned"), ("tinyint(1)", "tinyint(1)"),
+    ("boolean", "tinyint(1)"), ("decimal", "decimal(10,0)"), ("DECIMAL(10, 2)", "decimal(10,2)"), ("json", "json"),
+])
+def test_mysql_type_spelling(spelled, expected):
+    assert load.mysql_type(spelled) == expected

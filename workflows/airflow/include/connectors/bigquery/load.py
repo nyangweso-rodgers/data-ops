@@ -18,14 +18,20 @@ leaves nothing behind for long. Load jobs count toward BigQuery's per-table
 daily quota (1,500) - size batch_size so runs × batches stay well below it.
 
 prepare() = client.create_schema (the dataset, if missing) → self.create_table (from the
-contract, destination_options partition_by / cluster_by, if missing) → self.add_columns (new
+contract, destination_options partition_by / cluster_by, if missing) → self.check_drift (an
+existing table must still match its contract, see base.check_drift) → self.add_columns (new
 contract columns, ADD COLUMN IF NOT EXISTS, always NULLABLE) - it never drops or retypes.
 The table methods work on the sink's own client and target, set by prepare().
+
+Drift compares the table's schema with the contract's types, both spelled by bigquery_type()
+(the API's legacy names INTEGER / FLOAT / BOOLEAN → INT64 / FLOAT64 / BOOL, REPEATED → ARRAY<>,
+precision and scale as NUMERIC(p,s)). No key is compared: BigQuery tables here have none.
 """
 
 import base64
 import json
 import logging
+import re
 from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
@@ -36,7 +42,9 @@ from include.connectors.base import (
     ConnParams,
     Endpoint,
     SinkConnector,
+    TableLayout,
     WriteMode,
+    check_drift,
 )
 from include.connectors.bigquery.client import connect, create_schema, quote_ident, table_id, table_ref
 from include.models import Row, TableSchema
@@ -45,6 +53,28 @@ logger = logging.getLogger(__name__)
 
 STAGE_SUFFIX = "__dataflow_stage"
 WRITE_MODES = ("append", "replace")
+
+LEGACY_TYPE_NAMES = {"INTEGER": "INT64", "FLOAT": "FLOAT64", "BOOLEAN": "BOOL", "RECORD": "STRUCT"}
+
+
+def bigquery_type(type_: str) -> str:
+    """A contract type in one spelling: upper case, no spaces, standard names (INTEGER → INT64)"""
+    spelled = re.sub(r"\s+", "", type_.upper())
+    array = re.fullmatch(r"ARRAY<(.+)>", spelled)
+    if array:
+        return f"ARRAY<{bigquery_type(array.group(1))}>"
+    base, paren, params = spelled.partition("(")
+    return LEGACY_TYPE_NAMES.get(base, base) + paren + params
+
+
+def field_type(field) -> str:
+    """A table field (google.cloud.bigquery.SchemaField) in bigquery_type()'s spelling"""
+    spelled = LEGACY_TYPE_NAMES.get(field.field_type, field.field_type)
+    if field.precision is not None:
+        spelled += f"({field.precision},{field.scale or 0})"
+    elif field.max_length is not None:
+        spelled += f"({field.max_length})"
+    return f"ARRAY<{spelled}>" if field.mode == "REPEATED" else spelled
 
 
 def build_create_table(ref: str, schema: TableSchema, options: Dict[str, Any]) -> str:
@@ -109,7 +139,8 @@ class BigQuerySink(SinkConnector):
         self._target_id = table_id(project, dataset, endpoint.table)
 
         create_schema(self._client, project, dataset)
-        self.create_table(schema, endpoint.options)
+        if not self.create_table(schema, endpoint.options):
+            self.check_drift(schema)
         self.add_columns(schema)
 
         if mode == "append":
@@ -183,6 +214,15 @@ class BigQuerySink(SinkConnector):
         self._run(build_create_table(self._target, schema, options))  # IF NOT EXISTS: a racing task
         logger.info("Created table %s", self._target_id)
         return True
+
+    def table_layout(self) -> TableLayout:
+        """The target table's columns, in bigquery_type() spelling - no key (BigQuery tables here have none)"""
+        return TableLayout({f.name: field_type(f) for f in self._client.get_table(self._target_id).schema})
+
+    def check_drift(self, schema: TableSchema) -> None:
+        """An existing table must still match its contract - raises TableDriftError (base.check_drift)"""
+        contract = TableLayout({c.name: bigquery_type(c.type) for c in schema.target_columns})
+        check_drift(self._target_id, self.table_layout(), contract)
 
     def add_columns(self, schema: TableSchema) -> List[str]:
         """Add the contract's columns the table doesn't have yet (NULLABLE) - add-only, never drops or retypes"""

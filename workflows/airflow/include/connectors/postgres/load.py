@@ -7,9 +7,14 @@ PostgreSQL sink:
     replace - load into a staging table, then TRUNCATE + INSERT ... SELECT in one
               transaction at finalize(), so readers never see an empty table
 prepare() = client.create_database (only with create_database: true) → client.create_schema
-→ self.create_table (from the contract, if missing) → self.add_columns (new contract
-columns) - it never drops or retypes. The table methods work on the sink's own connection
-and target, set by prepare().
+→ self.create_table (from the contract, if missing) → self.check_drift (an existing table must
+still match its contract, see base.check_drift) → self.add_columns (new contract columns) - it
+never drops or retypes. The table methods work on the sink's own connection and target, set by
+prepare().
+
+Drift compares types as Postgres spells them (format_type: varchar(255) is "character varying(255)").
+The contract's spelling comes from Postgres too: its columns are created as a temporary table in
+the same transaction, read back and dropped.
 """
 
 import logging
@@ -20,7 +25,9 @@ from include.connectors.base import (
     ConnParams,
     Endpoint,
     SinkConnector,
+    TableLayout,
     WriteMode,
+    check_drift,
     check_version_column,
     newer_or_same,
     require_database,
@@ -29,6 +36,20 @@ from include.connectors.postgres.client import connect, create_database, create_
 from include.models import Row, TableSchema
 
 logger = logging.getLogger(__name__)
+
+DRIFT_PROBE_SUFFIX = "__dataflow_drift"  # The temporary table that spells the contract's types
+
+# A relation's columns, typed as Postgres prints them, and its primary key in key order
+COLUMNS_SQL = (
+    "SELECT a.attname, format_type(a.atttypid, a.atttypmod) FROM pg_attribute a "
+    "WHERE a.attrelid = %s::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum"
+)
+KEY_SQL = (
+    "SELECT a.attname FROM pg_index i "
+    "CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord) "
+    "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum "
+    "WHERE i.indrelid = %s::regclass AND i.indisprimary ORDER BY k.ord"
+)
 
 
 def build_create_table(schema_name: Optional[str], table: str, schema: TableSchema, primary_key: List[str]) -> str:
@@ -91,7 +112,8 @@ class PostgresSink(SinkConnector):
 
         if self._schema_name:
             create_schema(self._db, self._schema_name)
-        self.create_table(schema, primary_key)
+        if not self.create_table(schema, primary_key):
+            self.check_drift(schema, primary_key)
         self.add_columns(schema)
 
         with self._db.cursor() as cur:
@@ -125,6 +147,33 @@ class PostgresSink(SinkConnector):
             cur.execute(build_create_table(self._schema_name, self._table, schema, primary_key))
         logger.info("Created table %s", self._target)
         return True
+
+    def table_layout(self, relation: Optional[str] = None) -> TableLayout:
+        """The target table's (or another relation's) columns, as Postgres spells their types, and primary key"""
+        with self._db.cursor() as cur:
+            cur.execute(COLUMNS_SQL, (relation or self._target,))
+            columns = {name: type_ for name, type_ in cur.fetchall()}
+            cur.execute(KEY_SQL, (relation or self._target,))
+            key = tuple(row[0] for row in cur.fetchall())
+        return TableLayout(columns, key)
+
+    def contract_layout(self, schema: TableSchema, primary_key: List[str]) -> TableLayout:
+        """The contract's columns as Postgres spells them - created as a temporary table, read back, dropped"""
+        probe_name = f"{self._table}{DRIFT_PROBE_SUFFIX}"
+        probe = qualified("pg_temp", probe_name)
+        with self._db.cursor() as cur:
+            cur.execute(f"DROP TABLE IF EXISTS {probe}")
+            cur.execute(build_create_table("pg_temp", probe_name, schema, []))
+        try:
+            columns = self.table_layout(probe).columns
+        finally:
+            with self._db.cursor() as cur:
+                cur.execute(f"DROP TABLE IF EXISTS {probe}")
+        return TableLayout(columns, tuple(primary_key))
+
+    def check_drift(self, schema: TableSchema, primary_key: List[str]) -> None:
+        """An existing table must still match its contract - raises TableDriftError (base.check_drift)"""
+        check_drift(self._target, self.table_layout(), self.contract_layout(schema, primary_key))
 
     def add_columns(self, schema: TableSchema) -> List[str]:
         """Add the contract's columns the table doesn't have yet (nullable) - add-only, never drops or retypes"""

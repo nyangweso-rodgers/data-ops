@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from google.api_core.exceptions import NotFound
 
-from include.connectors.base import ConnectorError, ConnParams, Endpoint, ReadRequest
+from include.connectors.base import ConnectorError, ConnParams, Endpoint, ReadRequest, TableDriftError
 from include.connectors.bigquery import client as bq_client
 from include.connectors.bigquery import extract, load
 from include.models import SourceColumn, TableSchema, TargetColumn
@@ -26,8 +26,9 @@ class FakeJob:
 class FakeClient:
     project, location = "proj", "EU"
 
-    def __init__(self, existing=("id", "amount"), datasets=("proj.sales", "other.sales"), tables=()):
-        self.sql, self.loads, self.closed, self.existing = [], [], False, list(existing)
+    def __init__(self, existing=(("id", "INTEGER"), ("amount", "NUMERIC")), datasets=("proj.sales", "other.sales"),
+                 tables=()):
+        self.sql, self.loads, self.closed, self.existing = [], [], False, list(existing)  # (name, field_type[, mode])
         self.datasets, self.tables, self.created_datasets = set(datasets), set(tables), []
 
     def get_dataset(self, dataset_id):
@@ -49,7 +50,7 @@ class FakeClient:
 
         if table_id not in self.tables:
             raise NotFound(table_id)
-        return SimpleNamespace(schema=[SchemaField(n, "STRING") for n in self.existing])
+        return SimpleNamespace(schema=[SchemaField(*field) for field in self.existing])
 
     def load_table_from_json(self, rows, table_id, job_config):
         self.loads.append((table_id, rows))
@@ -154,3 +155,32 @@ def test_replace_success_is_one_transaction():
 def test_prefixed_airflow_extra_is_read():
     conn = ConnParams(extra={"extra__google_cloud_platform__project": "p1"})
     assert bq_client.option(conn, "project") == "p1"
+
+
+def test_an_existing_table_that_matches_passes_whatever_the_spelling(client):
+    """The API's INTEGER / BOOLEAN / REPEATED, the contract's INT64 / BOOL / ARRAY<>"""
+    client.tables.add("proj.sales.orders")
+    client.existing = [("id", "INTEGER"), ("ok", "BOOLEAN"), ("tags", "STRING", "REPEATED")]
+    schema = TableSchema([], [TargetColumn("id", "INT64", nullable=False), TargetColumn("ok", "BOOL"),
+                              TargetColumn("tags", "ARRAY<STRING>")])
+    load.BigQuerySink(ConnParams()).prepare(Endpoint(None, "sales", "orders"), schema, "append", [])
+    assert client.sql == []  # Nothing to add
+
+
+@pytest.mark.parametrize("existing, problem", [
+    ([("id", "STRING"), ("amount", "NUMERIC")], "column 'id' is STRING in the table, INT64 in the contract"),
+    ([("id", "INTEGER"), ("amount", "NUMERIC"), ("old", "STRING")], r"renamed or removed\): \['old'\]"),
+])
+def test_a_drifted_table_fails_before_anything_changes(client, existing, problem):
+    client.tables.add("proj.sales.orders")
+    client.existing = existing
+    with pytest.raises(TableDriftError, match=problem):
+        load.BigQuerySink(ConnParams()).prepare(Endpoint(None, "sales", "orders"), SCHEMA, "append", [])
+    assert client.sql == []
+
+
+def test_numeric_precision_is_part_of_the_type():
+    from google.cloud.bigquery import SchemaField
+
+    assert load.field_type(SchemaField("a", "NUMERIC", precision=10, scale=0)) == load.bigquery_type("NUMERIC(10, 0)")
+    assert load.bigquery_type("numeric(10, 0)") != load.bigquery_type("NUMERIC(20, 0)")

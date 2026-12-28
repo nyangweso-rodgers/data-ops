@@ -71,9 +71,10 @@ The rules that hold everywhere:
   add. Nothing in code falls back to a default or caps a configured value.
 - **A broken config only breaks itself.** A block that fails validation becomes a
   `<block>__config_error` DAG that shows the errors. Every other pipeline still loads.
-- **Tables come from the contract.** A sink creates a missing table from the contract and adds
-  new contract columns. It never drops or retypes a column. Missing Postgres schemas and BigQuery
-  datasets are created. A missing database is created only on a connection with
+- **Tables come from the contract, and contracts only grow.** A sink creates a missing table
+  from the contract and adds new contract columns. Before each run it checks the existing table
+  against the contract (the drift check, below). It never drops or retypes a column. Missing
+  Postgres schemas and BigQuery datasets are created. A missing database is created only on a connection with
   `create_database: true` (the local test connections).
 - **Every row carries `_sync_at`**, one value per run.
 - **Watermarks** for incremental tables live in the `dataflow_sync_state` table in Airflow's own

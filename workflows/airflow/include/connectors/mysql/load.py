@@ -8,13 +8,19 @@ MySQL sink:
               RENAME TABLE target TO old, stage TO target - atomic in MySQL, so readers
               never see an empty table
 prepare() = client.create_database (only with create_database: true) → self.create_table
-(from the contract, if missing) → self.add_columns (new contract columns; checked against
+(from the contract, if missing) → self.check_drift (an existing table must still match its
+contract, see base.check_drift) → self.add_columns (new contract columns; checked against
 information_schema - MySQL has no ADD COLUMN IF NOT EXISTS) - it never drops or retypes.
 The table methods work on the sink's own connection and target, set by prepare().
+
+Drift compares information_schema's COLUMN_TYPE with the contract's type, both put in one
+spelling by mysql_type() (lower case, int display widths dropped, integer → int ...). A temporary
+table would let MySQL spell the contract's types itself, but needs CREATE TEMPORARY TABLES.
 """
 
 import json
 import logging
+import re
 from typing import List, Optional
 
 from include.connectors.base import (
@@ -22,7 +28,9 @@ from include.connectors.base import (
     ConnParams,
     Endpoint,
     SinkConnector,
+    TableLayout,
     WriteMode,
+    check_drift,
     check_version_column,
     newer_or_same,
     require_database,
@@ -34,6 +42,22 @@ logger = logging.getLogger(__name__)
 
 STAGE_SUFFIX = "__dataflow_stage"
 OLD_SUFFIX = "__dataflow_old"
+
+# Other names MySQL accepts for a type, → the name information_schema shows
+TYPE_ALIASES = {"integer": "int", "bool": "tinyint(1)", "boolean": "tinyint(1)", "dec": "decimal",
+                "numeric": "decimal", "fixed": "decimal", "real": "double", "double precision": "double"}
+INT_DISPLAY_WIDTH = re.compile(r"^(tinyint|smallint|mediumint|int|bigint)\(\d+\)")  # int(11) before MySQL 8.0.19
+
+
+def mysql_type(type_: str) -> str:
+    """A column type in information_schema's spelling, so the table's and the contract's compare as strings"""
+    spelled = re.sub(r"\s*,\s*", ",", " ".join(type_.lower().split()))
+    spelled = TYPE_ALIASES.get(spelled, spelled)
+    if spelled == "decimal":
+        return "decimal(10,0)"
+    if spelled != "tinyint(1)":
+        spelled = INT_DISPLAY_WIDTH.sub(r"\1", spelled)
+    return spelled
 
 
 def _to_mysql(value):
@@ -105,7 +129,8 @@ class MySQLSink(SinkConnector):
         self._columns = [c.name for c in schema.target_columns]
         self._target = target = qualified(self._database, self._table)
 
-        self.create_table(schema, primary_key)
+        if not self.create_table(schema, primary_key):
+            self.check_drift(schema, primary_key)
         self.add_columns(schema)
 
         with self._db.cursor() as cur:
@@ -138,6 +163,24 @@ class MySQLSink(SinkConnector):
             cur.execute(build_create_table(self._database, self._table, schema, primary_key))
         logger.info("Created table %s", self._target)
         return True
+
+    def table_layout(self) -> TableLayout:
+        """The target table's columns (mysql_type spelling) and primary key, from information_schema"""
+        with self._db.cursor() as cur:
+            cur.execute("SELECT COLUMN_NAME, COLUMN_TYPE FROM information_schema.COLUMNS "
+                        "WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s ORDER BY ORDINAL_POSITION",
+                        (self._database, self._table))
+            columns = {name: mysql_type(type_) for name, type_ in cur.fetchall()}
+            cur.execute("SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE "
+                        "WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s AND CONSTRAINT_NAME = 'PRIMARY' "
+                        "ORDER BY ORDINAL_POSITION", (self._database, self._table))
+            key = tuple(row[0] for row in cur.fetchall())
+        return TableLayout(columns, key)
+
+    def check_drift(self, schema: TableSchema, primary_key: List[str]) -> None:
+        """An existing table must still match its contract - raises TableDriftError (base.check_drift)"""
+        contract = TableLayout({c.name: mysql_type(c.type) for c in schema.target_columns}, tuple(primary_key))
+        check_drift(self._target, self.table_layout(), contract)
 
     def add_columns(self, schema: TableSchema) -> List[str]:
         """Add the contract's columns the table doesn't have yet (nullable) - add-only, never drops or retypes"""

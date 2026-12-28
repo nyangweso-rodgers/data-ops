@@ -15,9 +15,15 @@ Column types come from include/mappers/type_mapper.py, which already wraps nulla
 columns in Nullable(...) - in ClickHouse nullability is part of the type. Keep
 ORDER BY columns NOT NULL in the source contract (primary keys always are).
 prepare() = client.create_database (only with create_database: true) → self.create_table
-(from the contract and destination_options, if missing) → self.add_columns (new contract
-columns) - it never drops or retypes. The table methods work on the sink's own client and
-target, set by prepare().
+(from the contract and destination_options, if missing) → self.check_drift (an existing table
+must still match its contract, see base.check_drift) → self.add_columns (new contract columns)
+- it never drops or retypes. The table methods work on the sink's own client and target, set
+by prepare().
+
+Drift compares system.columns types with the contract's, as the server spells them
+(toTypeName(defaultValueOfTypeName(...))), so Nullable / Decimal spacing never shows as drift.
+The key compared is the table's ORDER BY (system.tables.sorting_key) against order_by - it is
+what ReplacingMergeTree de-duplicates on.
 """
 
 import logging
@@ -28,7 +34,9 @@ from include.connectors.base import (
     ConnParams,
     Endpoint,
     SinkConnector,
+    TableLayout,
     WriteMode,
+    check_drift,
     require_database,
 )
 from include.connectors.clickhouse.client import connect, create_database, qualified, quote_ident
@@ -99,7 +107,8 @@ class ClickHouseSink(SinkConnector):
         self._columns = [c.name for c in schema.target_columns]
         target = qualified(self._database, self._table)
 
-        self.create_table(schema, options)
+        if not self.create_table(schema, options):
+            self.check_drift(schema, options)
         self.add_columns(schema)
 
         self._write_table = self._table
@@ -123,6 +132,32 @@ class ClickHouseSink(SinkConnector):
         self._client.command(build_create_table(self._database, self._table, schema, options))
         logger.info("Created table %s", qualified(self._database, self._table))
         return True
+
+    def table_layout(self) -> TableLayout:
+        """The target table's columns (system.columns) and ORDER BY (system.tables.sorting_key)"""
+        params = {"db": self._database, "table": self._table}
+        result = self._client.query(
+            "SELECT name, type FROM system.columns WHERE database = %(db)s AND table = %(table)s ORDER BY position",
+            parameters=params,
+        )
+        columns = {name: type_ for name, type_ in result.result_rows}
+        result = self._client.query(
+            "SELECT sorting_key FROM system.tables WHERE database = %(db)s AND name = %(table)s", parameters=params)
+        sorting_key = result.result_rows[0][0] if result.result_rows else ""
+        return TableLayout(columns, order_by_key(sorting_key), "ORDER BY")
+
+    def contract_layout(self, schema: TableSchema, options: Dict[str, Any]) -> TableLayout:
+        """The contract's columns as the server spells their types, and order_by from destination_options"""
+        cols = schema.target_columns
+        params = {f"t{i}": c.type for i, c in enumerate(cols)}
+        sql = "SELECT " + ", ".join(f"toTypeName(defaultValueOfTypeName(%(t{i})s))" for i in range(len(cols)))
+        spelled = self._client.query(sql, parameters=params).result_rows[0]
+        return TableLayout({c.name: t for c, t in zip(cols, spelled, strict=True)},
+                           order_by_key(_expr_list(options["order_by"])), "ORDER BY")
+
+    def check_drift(self, schema: TableSchema, options: Dict[str, Any]) -> None:
+        """An existing table must still match its contract - raises TableDriftError (base.check_drift)"""
+        check_drift(qualified(self._database, self._table), self.table_layout(), self.contract_layout(schema, options))
 
     def add_columns(self, schema: TableSchema) -> List[str]:
         """Add the contract's columns the table doesn't have yet - add-only, never drops or retypes"""
@@ -160,6 +195,23 @@ class ClickHouseSink(SinkConnector):
         if self._client is not None:
             self._client.close()
             self._client = None
+
+
+def order_by_key(expressions: str) -> tuple:
+    """An ORDER BY list as comparable items: split on top-level commas, backticks and spaces dropped"""
+    items, depth, current = [], 0, ""
+    for ch in expressions.replace("`", "").replace(" ", ""):
+        depth += {"(": 1, ")": -1}.get(ch, 0)
+        if ch == "," and depth == 0:
+            items.append(current)
+            current = ""
+        else:
+            current += ch
+    if current:
+        items.append(current)
+    if len(items) == 1 and items[0].startswith("tuple(") and items[0].endswith(")"):
+        return order_by_key(items[0][len("tuple("):-1])  # ORDER BY tuple() / tuple(a, b)
+    return tuple(items)
 
 
 def _expr_list(value: Any) -> str:

@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.2.0] - 2026-12-28
+
+**Contributors:** Rodgers Nyangweso
+
+## Added
+
+- **Drift check: contracts only grow.** Before writing anything, every run of a SQL sink (Postgres, MySQL, ClickHouse, BigQuery) compares an existing destination table with its contract. A new contract column is still added. A changed column type, a column the contract no longer has (renamed or removed), or a changed key (`primary_key`; ClickHouse: `order_by`) fails the run with `TableDriftError`, listing every problem. Nothing is altered: the pipeline never retypes, renames or drops a column.
+- **The way back from drift is a full reload.** The error says to drop the table, delete its watermark and rerun, and names the watermark row (`state_key` in `dataflow_sync_state`), or says the table has none.
+- **Types are compared as each database spells them**, so `varchar(50)` and `character varying(50)`, or BigQuery's `INTEGER` and `INT64`, are the same type. Postgres spells the contract's types itself through a temporary table; ClickHouse through `toTypeName(defaultValueOfTypeName(...))`; MySQL and BigQuery through small normalising functions (`mysql_type()`, `bigquery_type()`).
+
+## Changed
+
+- **Drift is never retried.** `TableDriftError` is a `ConnectorValidationError`, so the task fails at once.
+- Nullability is not compared, since columns added to an existing table are always nullable. S3 and Kafka have no table to check.
+
 ## [1.1.0] - 2026-12-28
 
 **Contributors:** Rodgers Nyangweso
