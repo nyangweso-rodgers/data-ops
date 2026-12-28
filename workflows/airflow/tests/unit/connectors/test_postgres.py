@@ -336,3 +336,19 @@ def test_keyed_tables_have_one_row_per_key_and_count_the_runs_rows(server, monke
     server.synced = 258
     assert sink.count_synced("the run's value") == 258
     assert server.sql[-1] == 'SELECT count(*) FROM "public"."orders" WHERE "_sync_at" = %s'
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_drop_table_drops_only_when_not_a_dry_run(server, monkeypatch, dry_run):
+    monkeypatch.setattr(load, "connect", lambda conn, database=None, schema=None: server)
+    assert load.PostgresSink(ConnParams()).drop_table(Endpoint("reporting", "public", "orders"), dry_run) is True
+    drops = [s for s in server.sql if s.startswith("DROP")]
+    assert drops == ([] if dry_run else ['DROP TABLE IF EXISTS "public"."orders"',
+                                         'DROP TABLE IF EXISTS "public"."orders__dataflow_stage"'])
+
+
+def test_sinks_without_a_table_refuse_to_drop():
+    from include.connectors.kafka.load import KafkaSink
+
+    with pytest.raises(ConnectorError, match="KafkaSink has no table to drop"):
+        KafkaSink(ConnParams()).drop_table(Endpoint(None, None, "topic"), dry_run=True)

@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.4.0] - 2026-12-28
+
+**Contributors:** Rodgers Nyangweso
+
+## Added
+
+- **`make trigger DAG=<dag_id>`** (root: `make airflow-trigger`). Starts a run and follows it to the end: each task's state as it changes, then every task's result (rows read and written, the new watermark). Exits 1 if the run failed and prints the `task-log` command. Ctrl-C stops watching; the run carries on. A paused DAG is refused.
+- **`make runs DAG=<dag_id>`.** The DAG's last 10 runs: state, type, start time and duration.
+- **`make task-log DAG=<dag_id> [RUN=<run_id>] [TASK=<task_id>]`.** The latest attempt's log of each task, for the latest run unless `RUN` is given.
+- **`make reset-table STATE_KEY=<state_key> [CONFIRM=yes]`.** The full reload that a drift or key error asks for: drops the destination table and its leftover staging tables, and deletes the table's watermark. Without exactly `CONFIRM=yes` it only shows what it would do. It refuses while the table's DAG has a run in progress.
+- **`drop_table()` on the SQL sinks** (Postgres, MySQL, ClickHouse, BigQuery), used by `reset-table`. Kafka and S3 refuse: a topic or bucket prefix is cleared by hand.
+- The commands live in `include/adapters/ops.py` and run inside the scheduler container.
+
+## Changed
+
+- **Drift errors name the reset command:** `make reset-table STATE_KEY=<key> shows the reset; add CONFIRM=yes to do it.`
+
 ## [1.3.0] - 2026-12-28
 
 **Contributors:** Rodgers Nyangweso

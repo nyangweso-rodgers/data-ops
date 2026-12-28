@@ -317,6 +317,7 @@ def test_a_drifted_table_names_the_watermark_to_delete():
         _run(sink=FailingSink(drift, on="prepare"))
     assert str(raised.value).startswith("orders no longer matches its contract")
     assert f"the row state_key = '{SPEC.state_key}' of the sync-state table" in str(raised.value)
+    assert f"make reset-table STATE_KEY={SPEC.state_key} shows the reset; add CONFIRM=yes" in str(raised.value)
     assert raised.value.__cause__ is drift and raised.value.side == "destination"
 
 

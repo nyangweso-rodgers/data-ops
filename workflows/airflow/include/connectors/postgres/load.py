@@ -191,6 +191,19 @@ class PostgresSink(SinkConnector):
                 cur.execute(f"ALTER TABLE {self._target} ADD COLUMN IF NOT EXISTS {quote_ident(col.name)} {col.type}")
         return [c.name for c in added]
 
+    def drop_table(self, endpoint: Endpoint, dry_run: bool) -> bool:
+        """Drop the table and a leftover staging table - True if the table existed (make reset-table)"""
+        self._db = connect(self.conn, require_database(endpoint, "Postgres", "destination"), endpoint.schema)
+        self._schema_name, self._table = endpoint.schema, endpoint.table
+        self._target = qualified(self._schema_name, self._table)
+        existed = self.table_exists()
+        if not dry_run:
+            with self._db.cursor() as cur:
+                cur.execute(f"DROP TABLE IF EXISTS {self._target}")
+                cur.execute(f"DROP TABLE IF EXISTS {qualified(self._schema_name, f'{self._table}__dataflow_stage')}")
+            self._db.commit()
+        return existed
+
     # --- Key checks (include/sync/keys.py) ---
 
     def one_row_per_key(self, mode: WriteMode, primary_key: List[str]) -> bool:

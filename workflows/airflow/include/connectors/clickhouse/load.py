@@ -176,6 +176,17 @@ class ClickHouseSink(SinkConnector):
             self._client.command(f"ALTER TABLE {target} ADD COLUMN IF NOT EXISTS {quote_ident(col.name)} {col.type}")
         return [c.name for c in added]
 
+    def drop_table(self, endpoint: Endpoint, dry_run: bool) -> bool:
+        """Drop the table and a leftover staging table - True if the table existed (make reset-table)"""
+        self._database = require_database(endpoint, "ClickHouse", "destination")
+        self._client = connect(self.conn, self._database)
+        self._table = endpoint.table
+        existed = self.table_exists()
+        if not dry_run:
+            for suffix in ("", STAGE_SUFFIX):
+                self._client.command(f"DROP TABLE IF EXISTS {qualified(self._database, self._table + suffix)}")
+        return existed
+
     # --- Key checks (include/sync/keys.py) ---
 
     def one_row_per_key(self, mode: WriteMode, primary_key: List[str]) -> bool:

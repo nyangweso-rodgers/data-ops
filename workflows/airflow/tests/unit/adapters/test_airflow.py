@@ -17,7 +17,8 @@ PROJECT = Path(__file__).resolve().parents[3]
 
 def test_only_the_adapter_layer_may_import_airflow():
     """Import the core and the adapter in a clean interpreter: no airflow module may load"""
-    code = ("import sys, include.adapters.airflow, include.sync, include.loaders.config, include.transforms, "
+    code = ("import sys, include.adapters.airflow, include.adapters.ops, include.sync, include.loaders.config, "
+            "include.transforms, "
             "include.connectors.registry, include.maintenance.logs; "
             "print(sorted(m for m in sys.modules if m == 'airflow' or m.startswith('airflow.')))")
     out = subprocess.run([sys.executable, "-c", code], cwd=PROJECT, capture_output=True, text=True, check=True)

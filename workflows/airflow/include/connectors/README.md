@@ -171,7 +171,8 @@ A failure is a `TableDriftError` - a validation error, so the task fails at once
 retries. Nothing is altered: the pipeline never retypes, renames or drops a column. To take
 the change, drop the table, delete its watermark (the error names its `state_key` in
 `dataflow_sync_state`), and rerun: the table is recreated from the contract and fully
-reloaded. Otherwise put the contract back.
+reloaded. `make airflow-reset-table STATE_KEY=<state_key>` shows exactly that, and does it with
+`CONFIRM=yes` (each sink's `drop_table()`, then the watermark). Otherwise put the contract back.
 
 Types are compared as each database spells them, so `varchar(50)` and
 `character varying(50)` are the same type:

@@ -262,6 +262,14 @@ class SinkConnector(ABC):
         """
         return None
 
+    def drop_table(self, endpoint: Endpoint, dry_run: bool) -> bool:
+        """
+        Drop the destination table and its leftover staging tables - the full reload after drift
+        or a key change (make reset-table). True if the table existed; dry_run only checks.
+        Sinks without a table to drop (Kafka topics, S3 prefixes) refuse: clear those by hand.
+        """
+        raise ConnectorValidationError(f"{type(self).__name__} has no table to drop - clear the destination by hand")
+
     def close(self) -> None:  # noqa: B027 - optional hook, no-op by default
         """Release resources - must be idempotent"""
 

@@ -197,6 +197,20 @@ class MySQLSink(SinkConnector):
                 cur.execute(f"ALTER TABLE {self._target} ADD COLUMN {quote_ident(col.name)} {col.type}")
         return [c.name for c in added]
 
+    def drop_table(self, endpoint: Endpoint, dry_run: bool) -> bool:
+        """Drop the table and leftover stage / old tables - True if the table existed (make reset-table)"""
+        self._database = require_database(endpoint, "MySQL", "destination")
+        self._db = connect(self.conn, self._database)
+        self._table = endpoint.table
+        self._target = qualified(self._database, self._table)
+        existed = self.table_exists()
+        if not dry_run:
+            with self._db.cursor() as cur:
+                for suffix in ("", STAGE_SUFFIX, OLD_SUFFIX):
+                    cur.execute(f"DROP TABLE IF EXISTS {qualified(self._database, self._table + suffix)}")
+            self._db.commit()
+        return existed
+
     # --- Key checks (include/sync/keys.py) ---
 
     def one_row_per_key(self, mode: WriteMode, primary_key: List[str]) -> bool:

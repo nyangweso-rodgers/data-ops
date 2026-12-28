@@ -254,6 +254,15 @@ retries. The rules are in `include/sync/errors.py`.
 **Watching a run.** Open the DAG's **Grid** view (it refreshes while a run is active), click the
 task's square and open **Logs**: the log of a running task updates as it writes.
 
+**From the terminal** (from the repo root; in `workflows/airflow/` drop the `airflow-` prefix):
+
+| command | what it does |
+|---|---|
+| `make airflow-trigger DAG=<dag_id>` | starts a run and follows it to the end: each task's state, then rows read / written. Exits 1 if it failed. Ctrl-C stops watching; the run carries on |
+| `make airflow-runs DAG=<dag_id>` | the last 10 runs: state, type, start, duration |
+| `make airflow-task-log DAG=<dag_id> [RUN=<run_id>] [TASK=<task_id>]` | the latest attempt's log of each task - the latest run unless `RUN` |
+| `make airflow-reset-table STATE_KEY=<state_key> [CONFIRM=yes]` | the full reload a drift or key error asks for: drops the destination table (and leftover staging tables) and deletes its watermark. Without `CONFIRM=yes` it only shows what it would do; it refuses while the DAG is running |
+
 The one hand-written DAG is `dags/maintenance/cleanup_airflow_logs.py` (`airflow_log_cleanup`),
 which keeps local logs bounded. See `docs/architecture.md`.
 

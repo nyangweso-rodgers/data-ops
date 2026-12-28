@@ -233,6 +233,17 @@ class BigQuerySink(SinkConnector):
             self._run(alter)
         return [c.name for c in schema.target_columns if c.name not in existing]
 
+    def drop_table(self, endpoint: Endpoint, dry_run: bool) -> bool:
+        """Delete the table and a leftover staging table - True if the table existed (make reset-table)"""
+        self._client = connect(self.conn, endpoint.database)
+        project = endpoint.database or self._client.project
+        self._target_id = table_id(project, endpoint.schema, endpoint.table)
+        existed = self.table_exists()
+        if not dry_run:
+            for name in (endpoint.table, f"{endpoint.table}{STAGE_SUFFIX}"):
+                self._client.delete_table(table_id(project, endpoint.schema, name), not_found_ok=True)
+        return existed
+
     def _run(self, sql: str):
         logger.debug("BigQuery: %s", sql)
         return self._client.query(sql).result()

@@ -23,6 +23,7 @@ AIRFLOW_URL := http://localhost:$(AIRFLOW_HOST_PORT)
 .PHONY: help env-info \
         dev-up-build dev-up dev-stop dev-down dev-logs dev-restart dev-shell \
         dags import-errors connections test test-dags \
+        trigger runs task-log reset-table \
         prod-up prod-down prod-logs build clean
 
 # Default target
@@ -44,6 +45,15 @@ help:
 	@echo "  make connections    - List connections, who uses them, unset variables, and connect to each (running scheduler)"
 	@echo "  make test           - Run unit tests locally (pytest)"
 	@echo "  make test-dags      - Run all tests incl. DAG integrity inside the running scheduler"
+	@echo ""
+	@echo "Runs (running scheduler):"
+	@echo "  make trigger DAG=<dag_id>              - Start a run and follow it to the end (rows read / written)"
+	@echo "  make runs DAG=<dag_id>                 - The DAG's last runs: state, start, duration"
+	@echo "  make task-log DAG=<dag_id> [RUN=<run_id>] [TASK=<task_id>]"
+	@echo "                                         - Latest attempt's log of each task (default: the latest run)"
+	@echo "  make reset-table STATE_KEY=<key> [CONFIRM=yes]"
+	@echo "                                         - Drop a table + delete its watermark for a full reload"
+	@echo "                                           (without CONFIRM=yes it only shows what it would do)"
 	@echo ""
 	@echo "Production:"
 	@echo "  make prod-up        - Start production Airflow (RDS metadata DB)"
@@ -130,6 +140,28 @@ test-dags:
 	status=$$?; \
 	$(DOCKER_COMPOSE) $(COMPOSE_DEV) exec -u root airflow-scheduler rm -rf /tmp/airflow-tests; \
 	exit $$status
+
+# ──────────────────────────────────────────────────────────────
+# Runs (running dev scheduler) - include/adapters/ops.py
+# ──────────────────────────────────────────────────────────────
+OPS := $(DOCKER_COMPOSE) $(COMPOSE_DEV) exec airflow-scheduler python -m include.adapters.ops
+
+trigger:
+	@test -n "$(DAG)" || { echo "DAG is required: make trigger DAG=<dag_id>  (make dags lists them)"; exit 1; }
+	@$(OPS) trigger "$(DAG)"
+
+runs:
+	@test -n "$(DAG)" || { echo "DAG is required: make runs DAG=<dag_id>  (make dags lists them)"; exit 1; }
+	@$(OPS) runs "$(DAG)"
+
+task-log:
+	@test -n "$(DAG)" || { echo "DAG is required: make task-log DAG=<dag_id> [RUN=<run_id>] [TASK=<task_id>]"; exit 1; }
+	@$(OPS) task-log "$(DAG)" $(if $(RUN),--run "$(RUN)") $(if $(TASK),--task "$(TASK)")
+
+# Destructive only with CONFIRM=yes exactly - anything else is a dry run
+reset-table:
+	@test -n "$(STATE_KEY)" || { echo "STATE_KEY is required: make reset-table STATE_KEY=<state_key> [CONFIRM=yes] - the drift / duplicate-key error names it"; exit 1; }
+	@$(OPS) reset-table "$(STATE_KEY)" $(if $(filter yes,$(CONFIRM)),--confirm)
 
 # ──────────────────────────────────────────────────────────────
 # Production

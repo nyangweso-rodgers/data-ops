@@ -44,6 +44,7 @@ export COMPOSE_ENV_FILES := .env,ports.env
         dagster-prod-up dagster-prod-down dagster-prod-logs dagster-build \
 		airflow-dev-up-build airflow-dev-up airflow-dev-stop airflow-dev-down airflow-dev-logs \
 		airflow-dev-restart airflow-dev-shell airflow-dags airflow-import-errors airflow-test airflow-test-dags \
+		airflow-trigger airflow-runs airflow-task-log airflow-reset-table \
 		airflow-prod-up airflow-prod-down airflow-prod-logs airflow-build airflow-clean \
 		metabase-provision metabase-provision-dry-run redash-provision redash-provision-dry-run \
 		prometheus-up prometheus-stop prometheus-down prometheus-logs \
@@ -188,6 +189,10 @@ help:
 	@echo "  make airflow-import-errors  - Show DAG import errors"
 	@echo "  make airflow-test           - Run unit tests locally"
 	@echo "  make airflow-test-dags      - Run all tests (incl. DAG integrity) in the scheduler"
+	@echo "  make airflow-trigger DAG=…  - Start a run and follow it to the end"
+	@echo "  make airflow-runs DAG=…     - A DAG's last runs"
+	@echo "  make airflow-task-log DAG=… [RUN=…] [TASK=…] - Latest task logs of a run"
+	@echo "  make airflow-reset-table STATE_KEY=… [CONFIRM=yes] - Drop a table + its watermark (full reload)"
 	@echo "  make airflow-prod-up        - Start production Airflow"
 	@echo "  make airflow-prod-down      - Stop production Airflow"
 	@echo "  make airflow-prod-logs      - View production logs"
@@ -403,6 +408,19 @@ airflow-test:
 
 airflow-test-dags:
 	@$(MAKE) -C $(AIRFLOW_DIR) test-dags
+
+# DAG / RUN / TASK / STATE_KEY / CONFIRM given on the command line reach the sub-make as they are
+airflow-trigger:
+	@$(MAKE) -C $(AIRFLOW_DIR) trigger
+
+airflow-runs:
+	@$(MAKE) -C $(AIRFLOW_DIR) runs
+
+airflow-task-log:
+	@$(MAKE) -C $(AIRFLOW_DIR) task-log
+
+airflow-reset-table:
+	@$(MAKE) -C $(AIRFLOW_DIR) reset-table
 
 # ──────────────────────────────────────────────────────────────
 # Airflow - Production

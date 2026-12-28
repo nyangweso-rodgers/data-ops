@@ -293,3 +293,11 @@ def test_keyed_tables_have_one_row_per_key_and_count_the_runs_rows(db):
     db.synced = 12
     assert sink.count_synced("the run's value") == 12
     assert db.sql[-1] == "SELECT COUNT(*) FROM `rep`.`t` WHERE `_sync_at` = %s"
+
+
+def test_drop_table_drops_the_table_and_its_leftovers(db):
+    db.table_exists = True
+    assert load.MySQLSink(ConnParams()).drop_table(Endpoint("rep", None, "t"), dry_run=False) is True
+    assert [s for s in db.sql if s.startswith("DROP")] == [
+        "DROP TABLE IF EXISTS `rep`.`t`", "DROP TABLE IF EXISTS `rep`.`t__dataflow_stage`",
+        "DROP TABLE IF EXISTS `rep`.`t__dataflow_old`"]

@@ -267,3 +267,8 @@ def test_only_upserts_have_one_row_per_key_and_the_count_is_final(client):
     assert sql == ("SELECT count() FROM `db`.`orders` FINAL "
                    "WHERE `_sync_at` = toDateTime64(%(sync_at)s, 6, 'UTC')")
     assert params == {"sync_at": "2026-12-28 12:00:00.123456"}  # In UTC
+
+
+def test_drop_table_reports_a_missing_table_and_drops_nothing_on_a_dry_run(client):
+    assert load.ClickHouseSink(ConnParams()).drop_table(Endpoint("db", None, "orders"), dry_run=True) is False
+    assert not any(c.startswith("DROP") for c in client.commands)

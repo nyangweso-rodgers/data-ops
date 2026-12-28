@@ -184,3 +184,11 @@ def test_numeric_precision_is_part_of_the_type():
 
     assert load.field_type(SchemaField("a", "NUMERIC", precision=10, scale=0)) == load.bigquery_type("NUMERIC(10, 0)")
     assert load.bigquery_type("numeric(10, 0)") != load.bigquery_type("NUMERIC(20, 0)")
+
+
+def test_drop_table_deletes_the_table_and_its_stage(client):
+    client.tables.add("proj.sales.orders")
+    deleted = []
+    client.delete_table = lambda table_id, not_found_ok: deleted.append((table_id, not_found_ok))
+    assert load.BigQuerySink(ConnParams()).drop_table(Endpoint(None, "sales", "orders"), dry_run=False) is True
+    assert deleted == [("proj.sales.orders", True), ("proj.sales.orders__dataflow_stage", True)]

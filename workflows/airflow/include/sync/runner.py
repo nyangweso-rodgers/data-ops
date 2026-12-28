@@ -211,7 +211,8 @@ def _endpoint(side: EndpointSpec, options: Dict[str, Any], read: bool,
 
 def _reload_hint(spec: TableSpec, incremental_key: Optional[str], mode: str) -> str:
     """Which watermark a drifted table's reload has to delete - without it the reload starts past the old rows"""
+    reset = f"make reset-table STATE_KEY={spec.state_key} shows the reset; add CONFIRM=yes to do it."
     if incremental_key and mode != "replace":
         return (f"Its watermark: the row state_key = '{spec.state_key}' of the sync-state table "
-                "(<metadata schema>.dataflow_sync_state).")
-    return "It has no watermark to delete (no incremental_key, or replace mode)."
+                f"(<metadata schema>.dataflow_sync_state). {reset}")
+    return f"It has no watermark to delete (no incremental_key, or replace mode). {reset}"
