@@ -10,7 +10,7 @@ from google.api_core.exceptions import NotFound
 from include.connectors.base import ConnectorError, ConnParams, Endpoint, ReadRequest
 from include.connectors.bigquery import client as bq_client
 from include.connectors.bigquery import extract, load
-from include.loaders.schema import SourceColumn, TableSchema, TargetColumn
+from include.models import SourceColumn, TableSchema, TargetColumn
 
 SCHEMA = TableSchema([], [TargetColumn("id", "INT64", nullable=False), TargetColumn("amount", "NUMERIC"),
                           TargetColumn("updated_at", "TIMESTAMP")])

@@ -22,8 +22,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from include.connectors.base import Row
-from include.loaders.schema import TableSchema
+from include.models import Row, TableSchema
 from include.transforms.builtin import BUILTINS
 from include.transforms.errors import TransformError
 

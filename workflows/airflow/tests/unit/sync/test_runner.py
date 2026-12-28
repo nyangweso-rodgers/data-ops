@@ -6,7 +6,12 @@ from datetime import datetime, timezone
 import pytest
 
 from include import sync
-from include.connectors.base import SinkConnector, SourceConnector
+from include.connectors.base import (
+    ConnectorConnectionError,
+    ConnectorValidationError,
+    SinkConnector,
+    SourceConnector,
+)
 from include.loaders.config import EndpointSpec, TableSpec
 from include.loaders.schema import SYNC_AT_COLUMN
 from include.sync import runner
@@ -216,3 +221,47 @@ def test_api_contract_endpoint_reaches_the_source():
     source = FakeSource([])
     _run(spec=spec, source=source)
     assert source.requests[0].api_endpoint == "/rest/api/3/search/jql"
+
+
+class FailingSink(FakeSink):
+    def __init__(self, error, on="write"):
+        super().__init__()
+        self.error, self.on = error, on
+
+    def prepare(self, endpoint, schema, mode, primary_key):
+        if self.on == "prepare":
+            raise self.error
+        super().prepare(endpoint, schema, mode, primary_key)
+
+    def write(self, rows):
+        raise self.error
+
+
+class FailingSource(FakeSource):
+    def __init__(self, error):
+        super().__init__([])
+        self.error = error
+
+    def read(self, request):
+        raise self.error
+        yield  # A generator, as real sources are
+
+
+@pytest.mark.parametrize("make_connectors, side", [
+    (lambda e: (FailingSource(e), FakeSink()), "source"),
+    (lambda e: (FakeSource([[_row(1, datetime(2026, 1, 1))]]), FailingSink(e)), "destination"),
+    (lambda e: (FakeSource([]), FailingSink(e, on="prepare")), "destination"),
+])
+def test_a_connector_error_gets_the_side_it_came_from(make_connectors, side):
+    error = ConnectorConnectionError("no answer")
+    source, sink = make_connectors(error)
+    with pytest.raises(ConnectorConnectionError) as raised:
+        _run(source=source, sink=sink)
+    assert raised.value is error and error.side == side
+
+
+def test_a_side_the_connector_named_is_kept():
+    error = ConnectorValidationError("bad", side="source")  # e.g. raised by a sink about its source's rows
+    with pytest.raises(ConnectorValidationError):
+        _run(source=FakeSource([[_row(1, datetime(2026, 1, 1))]]), sink=FailingSink(error))
+    assert error.side == "source"

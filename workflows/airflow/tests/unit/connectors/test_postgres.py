@@ -11,7 +11,7 @@ import pytest
 from include.connectors.base import ConnectorError, ConnParams, Endpoint, ReadRequest, check_version_column
 from include.connectors.postgres import client as pg_client
 from include.connectors.postgres import extract, load
-from include.loaders.schema import SourceColumn, TableSchema, TargetColumn
+from include.models import SourceColumn, TableSchema, TargetColumn
 
 COLS = [SourceColumn("id", "id"), SourceColumn("updatedAt", "updated_at")]
 

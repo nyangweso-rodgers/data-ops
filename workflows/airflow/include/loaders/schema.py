@@ -35,7 +35,6 @@ and unmappable types fail the load - the contract is explicit, nothing is inferr
 """
 
 import re
-from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache, partial
 from pathlib import Path
@@ -43,6 +42,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from include.loaders.validation import check_keys, read_yaml
 from include.mappers import type_mapper as mapper
+from include.models import Contract, SchemaError, SourceColumn, TableSchema, TargetColumn
 
 SYNC_AT_COLUMN = "_sync_at"  # The one auto_generated column the runner fills
 
@@ -56,61 +56,7 @@ BOOLEAN_COLUMN_KEYS = ("nullable", "active")
 COLUMN_NAMINGS = {"source", "snake_case"}
 
 
-class SchemaError(ValueError):
-    """Raised when a schema file is missing, malformed or can't be mapped to the sink"""
-
-
 _check_keys = partial(check_keys, error=SchemaError)  # (data, required, allowed, where)
-
-
-@dataclass(frozen=True)
-class SourceColumn:
-    name: str
-    target: str
-    type: Optional[str] = None
-    source_path: Optional[str] = None
-    primary_key: bool = False
-    nullable: bool = True
-
-
-@dataclass(frozen=True)
-class TargetColumn:
-    name: str
-    type: str
-    nullable: bool = True
-    primary_key: bool = False
-    auto_generated: bool = False
-
-
-@dataclass(frozen=True)
-class Contract:
-    dialect: str
-    columns: List[SourceColumn]  # Active columns; target = source name
-    endpoint: Optional[str] = None  # API contracts: the HTTP path they describe
-    primary_key: Tuple[str, ...] = ()  # Source column names, in order; empty = no key
-
-
-@dataclass(frozen=True)
-class TableSchema:
-    source_columns: List[SourceColumn]
-    target_columns: List[TargetColumn]
-    # The destination table's key (the pipeline config's primary_key), as contract column names
-    # in order - use target_primary_key for the sink. Not the contract's source.primary_key.
-    primary_key: Tuple[str, ...] = ()
-    dialect: Optional[str] = None  # The contract's source.type - transforms use it to check column types
-    endpoint: Optional[str] = None  # API contracts: the HTTP path - API sources check it against the stream
-
-    @property
-    def target_primary_key(self) -> List[str]:
-        """The destination table's key as destination column names"""
-        return [self.source_column(k).target for k in self.primary_key]
-
-    def source_column(self, name: str) -> SourceColumn:
-        for col in self.source_columns:
-            if col.name == name:
-                return col
-        available = [c.name for c in self.source_columns]
-        raise SchemaError(f"'{name}' is not an active source column. Available: {available}")
 
 
 def load_contract(path: Path) -> Contract:

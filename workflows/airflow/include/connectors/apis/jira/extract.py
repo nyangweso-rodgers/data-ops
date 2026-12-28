@@ -23,7 +23,7 @@ from requests import HTTPError
 
 from include.connectors.apis.extract import ApiSource
 from include.connectors.apis.jira.client import ISSUES_PATH, SPRINTS_PATH, JiraClient
-from include.connectors.base import ConnectorError, ReadRequest
+from include.connectors.base import ConnectorValidationError, ReadRequest
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ class JiraSource(ApiSource):
     def _jql_since(self, request: ReadRequest) -> str:
         last = request.last_value
         if not isinstance(last, datetime):
-            raise ConnectorError(f"Jira issues: watermark must be a datetime, got {type(last).__name__}")
+            raise ConnectorValidationError(f"Jira issues: watermark must be a datetime, got {type(last).__name__}")
         lookback = int(request.endpoint.require_option("lookback_minutes", "Jira"))
         return (last - timedelta(minutes=lookback)).strftime("%Y/%m/%d %H:%M")
 
@@ -77,5 +77,6 @@ class JiraSource(ApiSource):
         keys = raw.split(",") if isinstance(raw, str) else list(raw or [])
         keys = [k.strip() for k in keys if k and k.strip()]
         if not keys:
-            raise ConnectorError("Jira: no project_keys - set source_options.project_keys or the connection extra")
+            raise ConnectorValidationError(
+                "Jira: no project_keys - set source_options.project_keys or the connection extra")
         return keys

@@ -3,9 +3,10 @@
 
 from typing import Any, Iterator, List
 
-from include.connectors.base import ReadRequest, Row, SourceConnector, require_database
+from include.connectors.base import ReadRequest, SourceConnector, require_database
 from include.connectors.mysql.client import connection, quote_ident
 from include.mappers.type_mapper import is_mysql_flag
+from include.models import Row
 
 
 def as_flag(value: Any) -> Any:

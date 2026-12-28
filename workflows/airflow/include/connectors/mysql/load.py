@@ -18,10 +18,9 @@ import logging
 from typing import List, Optional
 
 from include.connectors.base import (
-    ConnectorError,
+    ConnectorValidationError,
     ConnParams,
     Endpoint,
-    Row,
     SinkConnector,
     WriteMode,
     check_version_column,
@@ -29,7 +28,7 @@ from include.connectors.base import (
     require_database,
 )
 from include.connectors.mysql.client import connect, create_database, quote_ident
-from include.loaders.schema import TableSchema
+from include.models import Row, TableSchema
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +94,7 @@ class MySQLSink(SinkConnector):
 
     def prepare(self, endpoint: Endpoint, schema: TableSchema, mode: WriteMode, primary_key: List[str]) -> None:
         if mode == "upsert" and not primary_key:
-            raise ConnectorError("upsert needs a primary_key")
+            raise ConnectorValidationError("upsert needs a primary_key")
 
         self._database = require_database(endpoint, "MySQL", "destination")
         if self.conn.extra.get("create_database"):  # Test connections only - see client.py

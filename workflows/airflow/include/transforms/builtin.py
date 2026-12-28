@@ -19,9 +19,8 @@ import os
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List
 
-from include.connectors.base import Row
-from include.loaders.schema import TableSchema
 from include.mappers import type_mapper as mapper
+from include.models import Row, TableSchema
 from include.transforms.errors import TransformError
 
 Apply = Callable[[List[Row]], List[Row]]

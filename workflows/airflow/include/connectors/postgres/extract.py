@@ -4,8 +4,9 @@
 import uuid
 from typing import Any, Iterator, List
 
-from include.connectors.base import ReadRequest, Row, SourceConnector, require_database
+from include.connectors.base import ReadRequest, SourceConnector, require_database
 from include.connectors.postgres.client import connection, qualified, quote_ident
+from include.models import Row
 
 
 def build_select(request: ReadRequest) -> tuple:

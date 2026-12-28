@@ -3,8 +3,9 @@
 
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
-from include.connectors.base import ReadRequest, Row, SourceConnector, require_database
+from include.connectors.base import ReadRequest, SourceConnector, require_database
 from include.connectors.clickhouse.client import connect, qualified, quote_ident
+from include.models import Row
 
 
 def build_select(request: ReadRequest) -> Tuple[str, Optional[Dict[str, Any]]]:

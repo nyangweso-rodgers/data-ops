@@ -24,16 +24,15 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from include.connectors.base import (
-    ConnectorError,
+    ConnectorValidationError,
     ConnParams,
     Endpoint,
-    Row,
     SinkConnector,
     WriteMode,
     require_database,
 )
 from include.connectors.clickhouse.client import connect, create_database, qualified, quote_ident
-from include.loaders.schema import TableSchema
+from include.models import Row, TableSchema
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +42,7 @@ STAGE_SUFFIX = "__dataflow_stage"
 def build_create_table(database: Optional[str], table: str, schema: TableSchema, options: Dict[str, Any]) -> str:
     for key in ("engine", "order_by"):
         if not options.get(key):
-            raise ConnectorError(f"ClickHouse sink: destination_options.{key} is required")
+            raise ConnectorValidationError(f"ClickHouse sink: destination_options.{key} is required")
 
     cols = ",\n    ".join(f"{quote_ident(c.name)} {c.type}" for c in schema.target_columns)
     sql = f"CREATE TABLE IF NOT EXISTS {qualified(database, table)} (\n    {cols}\n)"
@@ -62,7 +61,7 @@ def build_create_table(database: Optional[str], table: str, schema: TableSchema,
 
 def check_upsert_engine(engine: str, order_by: Any, primary_key: List[str]) -> None:
     if "ReplacingMergeTree" not in str(engine):
-        raise ConnectorError(
+        raise ConnectorValidationError(
             f"ClickHouse upsert needs a ReplacingMergeTree engine (got {engine!r}) - "
             "rows are only de-duplicated by that engine; use write_mode append otherwise"
         )
@@ -88,7 +87,7 @@ class ClickHouseSink(SinkConnector):
         options = endpoint.options
         if mode == "upsert":
             if not primary_key:
-                raise ConnectorError("upsert needs a primary_key")
+                raise ConnectorValidationError("upsert needs a primary_key")
             check_upsert_engine(options.get("engine", ""), options.get("order_by"), primary_key)
 
         self._database = require_database(endpoint, "ClickHouse", "destination")

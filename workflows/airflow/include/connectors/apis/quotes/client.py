@@ -10,6 +10,7 @@ certificate of api.quotable.io has been expired at times.
 from typing import Any, Dict, List
 
 from include.connectors.apis.client import ApiClient
+from include.connectors.base import ConnectorValidationError
 
 RANDOM_PATH = "/quotes/random"
 RANDOM_LIMIT = 50  # The API's maximum per request
@@ -20,5 +21,5 @@ class QuotesClient(ApiClient):
         """`count` random quotes (at most RANDOM_LIMIT) - a JSON list of quote objects"""
         data = self.get(RANDOM_PATH, {"limit": max(1, min(count, RANDOM_LIMIT))})
         if not isinstance(data, list):
-            raise ValueError(f"Quotable {RANDOM_PATH}: expected a list, got {type(data).__name__}")
+            raise ConnectorValidationError(f"Quotable {RANDOM_PATH}: expected a list, got {type(data).__name__}")
         return data

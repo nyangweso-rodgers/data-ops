@@ -1,0 +1,33 @@
+# ============================================================================
+# REST Countries API (v5) - a test pipeline (public API, free key: RESTCOUNTRIES_API_KEY)
+# Contract: schemas/apis/restcountries/countries.yml. For APIs, a table's `name` is the stream.
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# REST Countries → local Postgres (database local_postgres, schema public)
+# ----------------------------------------------------------------------------
+etl_restcountries_api_to_postgres_local:
+  description: "Test pipeline: every REST Countries country into the local Postgres"
+
+  source:
+    connector: restcountries
+    conn_id: restcountries_api # Every conn_id is defined in _shared/connections.yml
+
+  destination:
+    connector: postgres
+    conn_id: local_postgres
+    database: local_postgres
+    schema: public
+
+  tables:
+    - name: countries
+      schema_path: apis/restcountries/countries.yml
+      destination_table: countries
+      frequency_tier: daily # the country list barely changes - once a day
+      write_mode: upsert # on the table's primary_key: one row per country
+      batch_size: 100 # rows per page and per write - the free plan's maximum page size
+      primary_key: [uuid] # the API's uuid - alpha_3 is "" for 8 entities (Abkhazia, England, Scotland ...)
+      incremental_key: last_updated_timestamp # filtered here, not by the API: fetches all, writes the changed
+      enabled: true # false = no task; when every table of a DAG is off, no DAG
+      destination_options:
+        partition_by: null # not partitioned (Postgres/MySQL tables aren't, yet)

@@ -8,13 +8,17 @@ One package per system. The DAG factory never imports these directly; it goes th
 include/connectors/
   base.py        SourceConnector / SinkConnector / ConnParams / Endpoint / ReadRequest
   registry.py    config name → class (lazy imports - a task only loads its own drivers)
-  records.py     raw record → row (source_path, type parsing); JSON serialization
   <system>/
     client.py    establishes and manages connectivity
     extract.py   SourceConnector - reads from the system
     load.py      SinkConnector - writes into the system
   apis/          shared HTTP client + API source base; one folder per API (apis/jira/)
 ```
+
+Each connector reads and writes its own way: the record → row step (`source_path`) and the
+JSON serialization a sink needs live in that connector's `extract.py` / `load.py`. What a
+contract type name means (`integer`, `epoch_seconds`, `flag`...) is shared, in
+`include/parsers/`, for the sources that hand over JSON or text (APIs, S3, Kafka).
 
 ## What each connector supports
 
@@ -29,6 +33,7 @@ include/connectors/
 | jira       | ✓ | | | | – / – / stream (`issues`, `sprints`) |
 | ccs        | ✓ | | | | – / – / stream (`calls`) |
 | quotes     | ✓ | | | | – / – / stream (`random`) - Quotable, the test pipeline |
+| restcountries | ✓ | | | | – / – / stream (`countries`) - REST Countries v5, limit/offset pages of `batch_size` |
 
 `include/loaders/config.py` rejects unsupported modes and bad `destination_options` when the DAGs
 are parsed, so a bad config fails at load time, not mid-run. A table's shape is stated on each
@@ -65,8 +70,9 @@ replace a newer row with an older one. Same-version rows are still written, so a
 
 ## Progress and failure semantics
 
-- **Watermark sources** (SQL databases, BigQuery, S3, Jira, CCS) read `incremental_key > / >=` the
-  saved watermark. The runner saves the new watermark only after the sink's `finalize()`
+- **Watermark sources** (SQL databases, BigQuery, S3, Jira, CCS, REST Countries) read
+  `incremental_key > / >=` the saved watermark. REST Countries can't filter on the server, so
+  it fetches the full list and drops the rows that aren't past the watermark itself. The runner saves the new watermark only after the sink's `finalize()`
   succeeds.
 - **Kafka** tracks progress with consumer-group offsets instead (`incremental_key` is not
   allowed). Each run reads up to the end offsets it saw at start, and the runner calls
@@ -119,6 +125,7 @@ The postgres, mysql and clickhouse rows need host, port, login, password and dat
 | jira       | http | host = site URL, login = email, password = API token; **`connect_timeout`**, **`read_timeout`** (s); `project_keys` |
 | ccs        | http | host = `https://api.callcenterstudio.com`, login = client id, password = client secret; **`connect_timeout`**, **`read_timeout`** (s); `tenant` |
 | quotes     | http | host = `http://api.quotable.io`, no auth (plain http - the https certificate has been expired at times); **`connect_timeout`**, **`read_timeout`** (s) |
+| restcountries | http | host = `https://api.restcountries.com`, password = API key (`RESTCOUNTRIES_API_KEY`, sent as `Authorization: Bearer`); **`connect_timeout`**, **`read_timeout`** (s) |
 
 **Pipelines name their database.** Every mysql, postgres and clickhouse source or destination
 must set `database` in the pipeline config. A pipeline never falls back to the connection's
@@ -168,6 +175,7 @@ as set.
 - **ccs**: **`lookback_minutes`**, **`window_hours`**, and `start_date` (needed until the first
   watermark, UTC `YYYY-MM-DD HH:MM:SS`).
 - **quotes**: **`count`** (quotes per run, 1-50).
+- **restcountries**: none - `batch_size` is the page size (1-100 on the free plan).
 
 ## Adding a connector
 
@@ -175,5 +183,9 @@ as set.
 2. Register the classes in `registry.py`.
 3. If it has `destination_options` or can't do every write mode, add rules to `include/loaders/config.py`
    (`SINK_OPTION_RULES`, `SINK_WRITE_MODES`).
-4. Add the driver to `pyproject.toml` (lower bound only if the Airflow image already ships it).
-5. Add unit tests with a fake client: `tests/unit/test_<system>.py`.
+4. Raise one of the two connector errors from `base.py`, never a bare `ConnectorError` (a test
+   checks): `ConnectorValidationError` when config, contract or data is wrong (the task fails at
+   once), `ConnectorConnectionError` when the system can't be reached or doesn't answer in time
+   (the task retries). The runner adds whether it came from the source or the destination.
+5. Add the driver to `pyproject.toml` (lower bound only if the Airflow image already ships it).
+6. Add unit tests with a fake client: `tests/unit/test_<system>.py`.

@@ -25,9 +25,10 @@ import logging
 import tempfile
 from typing import Any, Dict, Iterator, List
 
-from include.connectors.base import ConnectorError, ReadRequest, Row, SourceConnector
-from include.connectors.records import extract_row
+from include.connectors.base import ConnectorValidationError, ReadRequest, SourceConnector
 from include.connectors.s3.client import connect, file_format, list_objects, location
+from include.models import Row, SourceColumn
+from include.parsers import parse
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +41,7 @@ def parse_records(fileobj, fmt: str, key: str, options: Dict[str, Any], batch_si
         try:
             import pyarrow.parquet as pq
         except ImportError as e:  # pragma: no cover - depends on the image
-            raise ConnectorError("S3: format parquet needs pyarrow") from e
+            raise ConnectorValidationError("S3: format parquet needs pyarrow") from e
         for record_batch in pq.ParquetFile(fileobj).iter_batches(batch_size=batch_size):
             yield from record_batch.to_pylist()
         return
@@ -52,12 +53,12 @@ def parse_records(fileobj, fmt: str, key: str, options: Dict[str, Any], batch_si
             if line.strip():
                 record = json.loads(line)
                 if not isinstance(record, dict):
-                    raise ConnectorError(f"S3: {key} line {n} is not a JSON object")
+                    raise ConnectorValidationError(f"S3: {key} line {n} is not a JSON object")
                 yield record
     elif fmt == "json":
         data = json.load(text)
         if not isinstance(data, list):
-            raise ConnectorError(f"S3: {key} must hold a JSON array of objects")
+            raise ConnectorValidationError(f"S3: {key} must hold a JSON array of objects")
         yield from data
     elif fmt == "csv":
         yield from csv.DictReader(text, delimiter=_option(options, "delimiter", fmt))
@@ -66,14 +67,14 @@ def parse_records(fileobj, fmt: str, key: str, options: Dict[str, Any], batch_si
 def _option(options: Dict[str, Any], name: str, fmt: str) -> Any:
     """An option the format needs - from the pipeline config, never defaulted here"""
     if options.get(name) in (None, ""):
-        raise ConnectorError(f"S3: format {fmt} needs source_options.{name} - set it in the pipeline config")
+        raise ConnectorValidationError(f"S3: format {fmt} needs source_options.{name} - set it in the pipeline config")
     return options[name]
 
 
 class S3Source(SourceConnector):
     def read(self, request: ReadRequest) -> Iterator[List[Row]]:
         if request.endpoint.query:
-            raise ConnectorError("S3 sources don't take a query")
+            raise ConnectorValidationError("S3 sources don't take a query")
         options = request.endpoint.options
         fmt = file_format(options)
         bucket, prefix = location(self.conn, request.endpoint)
@@ -92,7 +93,7 @@ class S3Source(SourceConnector):
                 client.download_fileobj(bucket, obj["Key"], f)
                 f.seek(0)
                 for record in parse_records(f, fmt, obj["Key"], options, request.batch_size):
-                    row = extract_row({**record, "_file": meta}, request.columns)
+                    row = _extract_record({**record, "_file": meta}, request.columns)
                     if row_filter is not None and not row_filter(row):
                         continue
                     batch.append(row)
@@ -118,3 +119,18 @@ class S3Source(SourceConnector):
 
 def _after(value: Any, last: Any, inclusive: bool) -> bool:
     return value >= last if inclusive else value > last
+
+
+def _extract_record(record: Dict[str, Any], columns: List[SourceColumn]) -> Row:
+    """One file record (a JSON object or a CSV row, + _file metadata) → a row: source_path, parsed as its type"""
+    return {col.name: parse(col.type, _dig(record, col.source_path or col.name)) for col in columns}
+
+
+def _dig(record: Any, path: str) -> Any:
+    """Follow a dotted path (fields.status.name); None if any step is missing"""
+    value = record
+    for part in path.split("."):
+        if not isinstance(value, dict):
+            return None
+        value = value.get(part)
+    return value

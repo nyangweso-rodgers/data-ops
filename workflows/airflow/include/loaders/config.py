@@ -58,8 +58,9 @@ from typing import Any, Dict, List, Optional, Tuple
 from include import transforms
 from include.connectors import registry
 from include.loaders import connections
-from include.loaders.schema import COLUMN_NAMINGS, SchemaError, TableSchema, load_contract, load_schema
+from include.loaders.schema import COLUMN_NAMINGS, load_contract, load_schema
 from include.loaders.validation import check_keys, read_yaml
+from include.models import SchemaError, TableSchema
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +147,7 @@ SOURCE_OPTION_RULES = {
     "jira": {"required": set(), "by_stream": {"issues": {"lookback_minutes"}},
              "allowed": {"lookback_minutes", "project_keys"}},  # project_keys: or the connection's
     "quotes": {"required": {"count"}, "allowed": {"count"}},
+    "restcountries": {"required": set(), "allowed": set()},  # Pages by batch_size; nothing else to set
     "kafka": {"required": {"format", "start", "poll_timeout", "max_idle_polls"},
               # group_id: or the connection's group.id
               "allowed": {"format", "start", "poll_timeout", "max_idle_polls", "group_id"}},

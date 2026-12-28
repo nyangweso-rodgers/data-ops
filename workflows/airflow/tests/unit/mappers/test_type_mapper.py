@@ -63,3 +63,12 @@ def test_tables_of_one_source_list_the_same_types():
     for source in mapper.SOURCES:
         keys = [{k.removesuffix("()") for k in table} for (s, _), table in mapper.TYPE_MAPS.items() if s == source]
         assert all(k == keys[0] for k in keys), source
+
+
+def test_every_api_type_has_a_parser():
+    """API values arrive as JSON: each type an API table maps must be one include/parsers/ can parse"""
+    from include.parsers import PARSERS
+
+    for (source, _), table in mapper.TYPE_MAPS.items():
+        if source.endswith(mapper.PARSED_SOURCE_SUFFIX):
+            assert {k.removesuffix("()") for k in table} <= set(PARSERS), source

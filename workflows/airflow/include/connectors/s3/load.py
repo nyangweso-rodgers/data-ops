@@ -19,6 +19,7 @@ pyarrow names (what a <SOURCE>_TO_S3 table in include/mappers/type_mapper.py wou
 timestamp[us, tz=UTC], list<int32>, ...).
 """
 
+import base64
 import csv
 import gzip
 import io
@@ -26,13 +27,20 @@ import json
 import logging
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
-from include.connectors.base import ConnectorError, ConnParams, Endpoint, Row, SinkConnector, WriteMode
-from include.connectors.records import json_default
+from include.connectors.base import (
+    ConnectorConnectionError,
+    ConnectorValidationError,
+    ConnParams,
+    Endpoint,
+    SinkConnector,
+    WriteMode,
+)
 from include.connectors.s3.client import connect, list_objects, location
-from include.loaders.schema import TableSchema
+from include.models import Row, TableSchema
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +51,7 @@ DELETE_CHUNK = 1000  # delete_objects limit
 
 def serialize(rows: List[Row], columns: List[str], fmt: str, arrow_schema=None) -> bytes:
     if fmt == "jsonl":
-        lines = (json.dumps({c: row.get(c) for c in columns}, default=json_default) for row in rows)
+        lines = (json.dumps({c: row.get(c) for c in columns}, default=_json_default) for row in rows)
         return ("\n".join(lines) + "\n").encode("utf-8")
     if fmt == "csv":
         buf = io.StringIO()
@@ -60,7 +68,7 @@ def serialize(rows: List[Row], columns: List[str], fmt: str, arrow_schema=None) 
         out = io.BytesIO()
         pq.write_table(table, out, compression="snappy")
         return out.getvalue()
-    raise ConnectorError(f"S3: unsupported sink format {fmt!r}")
+    raise ConnectorValidationError(f"S3: unsupported sink format {fmt!r}")
 
 
 def arrow_schema(schema: TableSchema):
@@ -71,7 +79,8 @@ def arrow_schema(schema: TableSchema):
         try:
             fields.append(pa.field(c.name, arrow_type(c.type), nullable=c.nullable))
         except (ValueError, KeyError) as e:
-            raise ConnectorError(f"S3 parquet: column {c.name} type {c.type!r} is not a pyarrow type name") from e
+            raise ConnectorValidationError(
+                f"S3 parquet: column {c.name} type {c.type!r} is not a pyarrow type name") from e
     return pa.schema(fields)
 
 
@@ -100,11 +109,11 @@ def _csv_value(value: Any) -> Any:
     if value is None:
         return ""
     if isinstance(value, (dict, list)):
-        return json.dumps(value, default=json_default)
+        return json.dumps(value, default=_json_default)
     if isinstance(value, (str, int, float)):  # bool included (int subclass)
         return value
     try:
-        return json_default(value)  # datetime → ISO, Decimal → exact string, bytes → base64
+        return _json_default(value)  # datetime → ISO, Decimal → exact string, bytes → base64
     except TypeError:
         return str(value)
 
@@ -125,14 +134,15 @@ class S3Sink(SinkConnector):
 
     def prepare(self, endpoint: Endpoint, schema: TableSchema, mode: WriteMode, primary_key: List[str]) -> None:
         if mode == "upsert":
-            raise ConnectorError("S3 sink can't upsert - use append or replace")
+            raise ConnectorValidationError("S3 sink can't upsert - use append or replace")
         options: Dict[str, Any] = endpoint.options
         self._format = options.get("format")
         if self._format not in SINK_FORMATS:
-            raise ConnectorError(f"S3 sink: destination_options.format must be one of {sorted(SINK_FORMATS)}")
+            raise ConnectorValidationError(f"S3 sink: destination_options.format must be one of {sorted(SINK_FORMATS)}")
         compression = options.get("compression") or "none"
         if compression not in COMPRESSIONS:
-            raise ConnectorError(f"S3 sink: destination_options.compression must be one of {sorted(COMPRESSIONS)}")
+            raise ConnectorValidationError(
+                f"S3 sink: destination_options.compression must be one of {sorted(COMPRESSIONS)}")
         self._gzip = compression == "gzip" and self._format != "parquet"
 
         self._bucket, self._prefix = location(self.conn, endpoint)
@@ -182,4 +192,17 @@ class S3Sink(SinkConnector):
                 Bucket=self._bucket, Delete={"Objects": [{"Key": k} for k in chunk], "Quiet": True}
             )
             if response.get("Errors"):
-                raise ConnectorError(f"S3: could not delete {response['Errors'][:3]}")
+                raise ConnectorConnectionError(f"S3: could not delete {response['Errors'][:3]}")
+
+
+def _json_default(value: Any) -> Any:
+    """json.dumps(default=...) for JSONL lines and CSV cells: datetime → ISO, Decimal → exact string, bytes → base64"""
+    if isinstance(value, (datetime, date, time)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return str(value)  # str, not float - keeps precision
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return base64.b64encode(bytes(value)).decode("ascii")
+    if isinstance(value, (set, frozenset, tuple)):
+        return list(value)
+    raise TypeError(f"{type(value).__name__} is not JSON serializable")

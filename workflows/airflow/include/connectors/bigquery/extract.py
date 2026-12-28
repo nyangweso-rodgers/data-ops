@@ -11,8 +11,9 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Any, Iterator, List, Optional, Tuple
 
-from include.connectors.base import ConnectorError, ReadRequest, Row, SourceConnector
+from include.connectors.base import ConnectorValidationError, ReadRequest, SourceConnector
 from include.connectors.bigquery.client import connect, quote_ident, table_ref
+from include.models import Row
 
 
 def build_select(request: ReadRequest, project: Optional[str]) -> Tuple[str, Optional[Any]]:
@@ -45,7 +46,7 @@ def param_type(value: Any) -> str:
         return "TIME"
     if isinstance(value, str):
         return "STRING"
-    raise ConnectorError(f"BigQuery: unsupported watermark type {type(value).__name__}")
+    raise ConnectorValidationError(f"BigQuery: unsupported watermark type {type(value).__name__}")
 
 
 class BigQuerySource(SourceConnector):

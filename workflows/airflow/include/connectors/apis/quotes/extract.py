@@ -11,7 +11,7 @@ from typing import Any, Dict, Iterator, List
 
 from include.connectors.apis.extract import ApiSource
 from include.connectors.apis.quotes.client import RANDOM_LIMIT, RANDOM_PATH, QuotesClient
-from include.connectors.base import ConnectorError, ReadRequest
+from include.connectors.base import ConnectorValidationError, ReadRequest
 
 
 class QuotesSource(ApiSource):
@@ -21,8 +21,9 @@ class QuotesSource(ApiSource):
 
     def fetch(self, request: ReadRequest) -> Iterator[List[Dict[str, Any]]]:
         if request.incremental_key:
-            raise ConnectorError("Quotable random: no incremental_key - every run is a new random sample")
+            raise ConnectorValidationError("Quotable random: no incremental_key - every run is a new random sample")
         count = int(request.endpoint.require_option("count", "Quotable"))
         if not 1 <= count <= RANDOM_LIMIT:
-            raise ConnectorError(f"Quotable random: source_options.count must be 1-{RANDOM_LIMIT}, got {count}")
+            raise ConnectorValidationError(
+                f"Quotable random: source_options.count must be 1-{RANDOM_LIMIT}, got {count}")
         yield self.client.random_quotes(count)

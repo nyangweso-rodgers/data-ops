@@ -13,7 +13,7 @@ destination_table: accounts → s3://<bucket>/raw/amt/accounts/.
 
 from typing import Any, Dict, Iterator, Optional, Tuple
 
-from include.connectors.base import ConnectorError, ConnParams, Endpoint
+from include.connectors.base import ConnectorValidationError, ConnParams, Endpoint
 
 
 def connect(conn: ConnParams):
@@ -38,10 +38,11 @@ def location(conn: ConnParams, endpoint: Endpoint) -> Tuple[str, str]:
     """(bucket, prefix) - prefix has no leading slash and ends with '/' so 'orders' never matches 'orders_old/'"""
     bucket = endpoint.database or conn.extra.get("bucket") or conn.database
     if not bucket:
-        raise ConnectorError("S3: no bucket - set `database` on the source/sink or extra.bucket on the connection")
+        raise ConnectorValidationError(
+            "S3: no bucket - set `database` on the source/sink or extra.bucket on the connection")
     parts = [p.strip("/") for p in (endpoint.schema, endpoint.table) if p and p.strip("/")]
     if not parts:
-        raise ConnectorError("S3: empty object prefix")
+        raise ConnectorValidationError("S3: empty object prefix")
     return bucket, "/".join(parts) + "/"
 
 
@@ -57,7 +58,7 @@ def file_format(options: Dict[str, Any], key: Optional[str] = None) -> str:
     fmt = options.get("format")
     if fmt not in FORMATS:
         where = f" (object {key})" if key else ""
-        raise ConnectorError(f"S3: options.format must be one of {sorted(FORMATS)}, got {fmt!r}{where}")
+        raise ConnectorValidationError(f"S3: options.format must be one of {sorted(FORMATS)}, got {fmt!r}{where}")
     return fmt
 
 

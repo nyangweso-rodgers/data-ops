@@ -23,7 +23,7 @@ from typing import Any, Dict, Iterator, List
 
 from include.connectors.apis.ccs.client import CALLS_PATH, DATE_FORMAT, CcsClient
 from include.connectors.apis.extract import ApiSource
-from include.connectors.base import ConnectorError, ReadRequest
+from include.connectors.base import ConnectorValidationError, ReadRequest
 
 logger = logging.getLogger(__name__)
 
@@ -50,10 +50,10 @@ class CcsSource(ApiSource):
         if last is None:
             raw = options.get("start_date")
             if not raw:
-                raise ConnectorError("CCS calls: no watermark yet - set source_options.start_date "
-                                     "(\"YYYY-MM-DD HH:MM:SS\") for the first run")
+                raise ConnectorValidationError("CCS calls: no watermark yet - set source_options.start_date "
+                                               "(\"YYYY-MM-DD HH:MM:SS\") for the first run")
             return datetime.strptime(str(raw), DATE_FORMAT)
         if not isinstance(last, datetime):
-            raise ConnectorError(f"CCS calls: watermark must be a datetime, got {type(last).__name__}")
+            raise ConnectorValidationError(f"CCS calls: watermark must be a datetime, got {type(last).__name__}")
         last = last.astimezone(timezone.utc).replace(tzinfo=None) if last.tzinfo else last
         return last - timedelta(minutes=int(request.endpoint.require_option("lookback_minutes", "CCS")))

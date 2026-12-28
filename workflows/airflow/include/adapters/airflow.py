@@ -5,6 +5,7 @@ The Airflow adapter - the one module in include/ that talks to Airflow:
     conn_params()       Airflow Connection → ConnParams (the one place connectors meet Airflow)
     session_label()     airflow:<dag_id>.<task_id> - how a task's database sessions name themselves
     sync_table_task()   the body of every sync task: task argument → TableSpec → sync.run
+    fail_fast()         an error a retry can't fix → AirflowFailException (fails now, no retries)
     dag_doc()           a DagSpec → the DAG's Docs tab
     config_error_doc()  a broken block's errors → its <block>__config_error DAG's Docs tab
 
@@ -65,12 +66,31 @@ def sync_table_task(spec: Dict[str, Any]) -> Dict[str, Any]:
     def get_conn(conn_id: str) -> ConnParams:
         return replace(conn_params(conn_id), session_label=label)
 
-    state_store = None
-    if table.incremental_key:
-        state_conn, state_schema = get_conn(STATE_CONN_ID), state_schema_name()
-        state_store = sync.StateStore(lambda: connect(state_conn, schema=state_schema),  # Lazy - on first use
-                                      schema=state_schema)
-    return sync.run(table, get_conn=get_conn, state_store=state_store).to_dict()
+    try:
+        state_store = None
+        if table.incremental_key:
+            state_conn, state_schema = get_conn(STATE_CONN_ID), state_schema_name()
+            state_store = sync.StateStore(lambda: connect(state_conn, schema=state_schema),  # Lazy - on first use
+                                          schema=state_schema)
+        return sync.run(table, get_conn=get_conn, state_store=state_store).to_dict()
+    except Exception as e:
+        fail_fast(e)
+        raise
+
+
+def fail_fast(exc: Exception) -> None:
+    """
+    A failure a retry can't fix (include/sync/errors.py) → AirflowFailException: the task fails at
+    once, red, skipping its retries. Anything else returns, and the caller re-raises it to be retried.
+    """
+    from include.sync.errors import not_retryable
+
+    reason = not_retryable(exc)
+    if reason is None:
+        return
+    from airflow.exceptions import AirflowFailException  # Airflow 2 and 3
+
+    raise AirflowFailException(f"Not retried - {reason}. {type(exc).__name__}: {exc}") from exc
 
 
 def state_schema_name() -> str:

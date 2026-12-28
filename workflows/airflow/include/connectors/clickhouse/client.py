@@ -15,7 +15,7 @@ Same function names as the other database clients (mysql/, postgres/):
 from contextlib import contextmanager
 from typing import Any, Dict, Iterator, Optional
 
-from include.connectors.base import ConnectorError, ConnParams
+from include.connectors.base import ConnectorValidationError, ConnParams
 
 
 def get_conn_config(conn: ConnParams, database: Optional[str] = None) -> Dict[str, Any]:
@@ -69,8 +69,9 @@ def create_database(conn: ConnParams, name: str) -> bool:
         if int(client.command(f"EXISTS DATABASE {quote_ident(name)}")):
             return False
         if not conn.extra.get("create_database"):
-            raise ConnectorError(f"ClickHouse: database {name!r} doesn't exist on {conn.host} - create it, or "
-                                 "set create_database: true on the connection (test databases only)")
+            raise ConnectorValidationError(
+                f"ClickHouse: database {name!r} doesn't exist on {conn.host} - create it, or "
+                "set create_database: true on the connection (test databases only)")
         client.command(f"CREATE DATABASE IF NOT EXISTS {quote_ident(name)}")  # IF NOT EXISTS: a racing task
         return True
 

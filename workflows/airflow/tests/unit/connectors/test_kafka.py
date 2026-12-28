@@ -12,7 +12,7 @@ from confluent_kafka import TopicPartition  # noqa: E402
 from include.connectors.base import ConnectorError, ConnParams, Endpoint, ReadRequest  # noqa: E402
 from include.connectors.kafka import client as kafka_client  # noqa: E402
 from include.connectors.kafka import extract, load  # noqa: E402
-from include.loaders.schema import SourceColumn, TableSchema, TargetColumn  # noqa: E402
+from include.models import SourceColumn, TableSchema, TargetColumn  # noqa: E402
 
 
 class Msg:

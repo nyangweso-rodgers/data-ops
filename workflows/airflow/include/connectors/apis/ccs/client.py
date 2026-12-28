@@ -15,7 +15,7 @@ from typing import Any, Dict, Iterator, List, Optional
 from requests import HTTPError
 
 from include.connectors.apis.client import ApiClient
-from include.connectors.base import ConnParams
+from include.connectors.base import ConnectorValidationError, ConnParams
 
 logger = logging.getLogger(__name__)
 
@@ -29,9 +29,9 @@ class CcsClient(ApiClient):
         super().__init__(conn)
         self.tenant = (conn.extra or {}).get("tenant")
         if not self.tenant:
-            raise ValueError("CCS: the connection's extra needs a tenant, e.g. {\"tenant\": \"acme\"}")
+            raise ConnectorValidationError("CCS: the connection's extra needs a tenant, e.g. {\"tenant\": \"acme\"}")
         if not conn.login or not conn.password:
-            raise ValueError("CCS: the connection needs login = client id and password = client secret")
+            raise ConnectorValidationError("CCS: the connection needs login = client id and password = client secret")
         self._token: Optional[str] = None
 
     def calls(self, start: str, finish: str, page_size: int) -> Iterator[List[Dict[str, Any]]]:
@@ -77,7 +77,7 @@ class CcsClient(ApiClient):
             raise HTTPError(f"CCS: token request failed ({response.status_code})", response=response) from e
         token = response.json().get("access_token")
         if not token:
-            raise ValueError("CCS: token response has no access_token")
+            raise ConnectorValidationError("CCS: token response has no access_token")
         logger.info("CCS: new access token")
         return token
 

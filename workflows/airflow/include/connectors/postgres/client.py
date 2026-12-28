@@ -15,7 +15,7 @@ Same function names in every database client (mysql/client.py), so callers - the
 from contextlib import closing, contextmanager
 from typing import Any, Dict, Iterator, Optional
 
-from include.connectors.base import ConnectorError, ConnParams
+from include.connectors.base import ConnectorConnectionError, ConnectorValidationError, ConnParams
 
 MAINTENANCE_DB = "postgres"  # Where CREATE DATABASE runs - the target may not exist yet
 APPLICATION_NAME_BYTES = 63  # Postgres keeps NAMEDATALEN - 1 bytes and silently drops the rest
@@ -72,12 +72,13 @@ def validate_conn(conn: ConnParams) -> None:
         # Connection failures carry no SQLSTATE - libpq's message is all there is
         message = str(e).strip()
         if "password authentication failed" in message or "no pg_hba.conf entry" in message:
-            raise ConnectorError(f"Postgres: login {conn.login!r} refused on {where} - check login/password") from e
+            raise ConnectorValidationError(
+                f"Postgres: login {conn.login!r} refused on {where} - check login/password") from e
         if "does not exist" in message and "database" in message:
-            raise ConnectorError(f"Postgres: database {conn.database!r} doesn't exist on {where}") from e
+            raise ConnectorValidationError(f"Postgres: database {conn.database!r} doesn't exist on {where}") from e
         if "could not connect" in message or "could not translate host name" in message or "timeout" in message:
-            raise ConnectorError(f"Postgres: can't reach {where} - check host and port ({message})") from e
-        raise ConnectorError(f"Postgres: {where}: {message}") from e
+            raise ConnectorConnectionError(f"Postgres: can't reach {where} - check host and port ({message})") from e
+        raise ConnectorConnectionError(f"Postgres: {where}: {message}") from e
 
 
 def create_database(conn: ConnParams, name: str) -> bool:
@@ -95,8 +96,9 @@ def create_database(conn: ConnParams, name: str) -> bool:
             if cur.fetchone():
                 return False
             if not conn.extra.get("create_database"):
-                raise ConnectorError(f"Postgres: database {name!r} doesn't exist on {conn.host} - create it, or "
-                                     "set create_database: true on the connection (test databases only)")
+                raise ConnectorValidationError(
+                    f"Postgres: database {name!r} doesn't exist on {conn.host} - create it, or "
+                    "set create_database: true on the connection (test databases only)")
             cur.execute(f"CREATE DATABASE {quote_ident(name)}")
             return True
 

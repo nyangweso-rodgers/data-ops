@@ -23,14 +23,23 @@ contract columns, ADD COLUMN IF NOT EXISTS, always NULLABLE) - it never drops or
 The table methods work on the sink's own client and target, set by prepare().
 """
 
+import base64
 import json
 import logging
+from datetime import date, datetime, time
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
-from include.connectors.base import ConnectorError, ConnParams, Endpoint, Row, SinkConnector, WriteMode
+from include.connectors.base import (
+    ConnectorConnectionError,
+    ConnectorValidationError,
+    ConnParams,
+    Endpoint,
+    SinkConnector,
+    WriteMode,
+)
 from include.connectors.bigquery.client import connect, create_schema, quote_ident, table_id, table_ref
-from include.connectors.records import json_default
-from include.loaders.schema import TableSchema
+from include.models import Row, TableSchema
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +80,7 @@ def build_replace(target: str, stage: str, columns: List[str]) -> str:
 
 def to_json_rows(rows: List[Row], columns: List[str]) -> List[Dict[str, Any]]:
     """JSON-safe rows for load_table_from_json (datetimes → ISO strings, Decimal → str, ...)"""
-    return [json.loads(json.dumps({c: row.get(c) for c in columns}, default=json_default)) for row in rows]
+    return [json.loads(json.dumps({c: row.get(c) for c in columns}, default=_json_default)) for row in rows]
 
 
 class BigQuerySink(SinkConnector):
@@ -88,8 +97,8 @@ class BigQuerySink(SinkConnector):
 
     def prepare(self, endpoint: Endpoint, schema: TableSchema, mode: WriteMode, primary_key: List[str]) -> None:
         if mode not in WRITE_MODES:
-            raise ConnectorError(f"BigQuery sink supports {list(WRITE_MODES)}, not {mode!r} - use append and "
-                                 "pick the latest row per key at query time")
+            raise ConnectorValidationError(f"BigQuery sink supports {list(WRITE_MODES)}, not {mode!r} - use append and "
+                                           "pick the latest row per key at query time")
 
         self._client = connect(self.conn, endpoint.database)
         project = endpoint.database or self._client.project
@@ -134,7 +143,12 @@ class BigQuerySink(SinkConnector):
         try:
             job.result()
         except Exception as e:
-            raise ConnectorError(f"BigQuery load into {self._write_id} failed: {e} - {job.errors}") from e
+            # Google's errors carry the HTTP status: 429 / 5xx = the service, which may pass; anything
+            # else (invalid rows, schema mismatch, no permission) fails the same way again
+            status = getattr(e, "code", None)
+            passing = isinstance(status, int) and (status == 429 or status >= 500)
+            kind = ConnectorConnectionError if passing else ConnectorValidationError
+            raise kind(f"BigQuery load into {self._write_id} failed: {e} - {job.errors}") from e
         return len(rows)
 
     def finalize(self, success: bool) -> None:
@@ -182,3 +196,16 @@ class BigQuerySink(SinkConnector):
     def _run(self, sql: str):
         logger.debug("BigQuery: %s", sql)
         return self._client.query(sql).result()
+
+
+def _json_default(value: Any) -> Any:
+    """json.dumps(default=...) for BigQuery load-job rows: datetime → ISO, Decimal → exact string, bytes → base64"""
+    if isinstance(value, (datetime, date, time)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return str(value)  # str, not float - keeps precision
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return base64.b64encode(bytes(value)).decode("ascii")
+    if isinstance(value, (set, frozenset, tuple)):
+        return list(value)
+    raise TypeError(f"{type(value).__name__} is not JSON serializable")

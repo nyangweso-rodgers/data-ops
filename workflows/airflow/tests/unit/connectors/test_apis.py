@@ -4,15 +4,16 @@ from datetime import datetime, timezone
 
 import pytest
 
-from include.connectors.apis.extract import extract_row
+from include.connectors.apis.extract import extract_json
 from include.connectors.apis.jira.client import ISSUES_PATH, SPRINTS_PATH
 from include.connectors.apis.jira.extract import JiraSource
-from include.connectors.base import ConnectorError, ConnParams, Endpoint, ReadRequest
-from include.connectors.records import coerce
-from include.loaders.schema import SourceColumn
+from include.connectors.apis.restcountries.client import COUNTRIES_PATH
+from include.connectors.apis.restcountries.extract import RestCountriesSource
+from include.connectors.base import ConnectorError, ConnectorValidationError, ConnParams, Endpoint, ReadRequest
+from include.models import SourceColumn
 
 
-def test_extract_row_paths_and_types():
+def test_extract_json_paths_and_types():
     cols = [
         SourceColumn("id", "id", type="string"),
         SourceColumn("status", "status", type="string", source_path="fields.status.name"),
@@ -21,7 +22,7 @@ def test_extract_row_paths_and_types():
     ]
     raw = {"id": "10",
            "fields": {"status": {"name": "Done"}, "parent": None, "updated": "2026-01-02T03:04:05.000+0300"}}
-    row = extract_row(raw, cols)
+    row = extract_json(raw, cols)
     assert row["status"] == "Done" and row["parent"] is None
     assert row["updated_at"] == datetime(2026, 1, 2, 0, 4, 5, tzinfo=timezone.utc)
 
@@ -93,19 +94,6 @@ def test_requires_project_keys():
         list(jira.read(_request("issues", [SourceColumn("id", "id")], ISSUES_PATH)))
 
 
-@pytest.mark.parametrize("value, expected", [
-    (1, True), (0, False), ("1", True), ("0", False), (True, True), (None, None),
-])
-def test_flags_read_as_booleans(value, expected):
-    assert coerce(value, "flag") is expected
-
-
-@pytest.mark.parametrize("value", [2, "yes", "", -1])
-def test_a_flag_outside_0_1_breaks_the_contract(value):
-    with pytest.raises(ValueError, match="the contract's flag type takes 0 or 1"):
-        coerce(value, "flag")
-
-
 def test_a_source_option_is_never_defaulted():
     endpoint = Endpoint(None, None, "calls", options={"window_hours": 24})
     assert endpoint.require_option("window_hours", "CCS") == 24
@@ -120,3 +108,119 @@ def test_api_timeouts_come_from_the_connection():
     assert ApiClient(conn).timeout == (5, 30)
     with pytest.raises(ConnectorError, match="connection api has no read_timeout"):
         ApiClient(ConnParams(host="api.example.com", extra={"connect_timeout": 5}, conn_id="api"))
+
+
+# ----------------------------------------------------------------------------
+# REST Countries (v5)
+# ----------------------------------------------------------------------------
+
+RC_TIMEOUTS = {"connect_timeout": 10, "read_timeout": 60}
+
+
+class FakeRestCountries(RestCountriesSource):
+    """Real source + client, with only the HTTP GET replaced by canned pages"""
+
+    def __init__(self, pages, password="k"):
+        super().__init__(ConnParams(host="https://api.restcountries.com", password=password, extra=RC_TIMEOUTS))
+        self.pages, self.calls = list(pages), []
+        self.client.get = self._get
+
+    def _get(self, path, params=None):
+        self.calls.append((path, dict(params or {})))
+        return self.pages.pop(0)
+
+
+def _page(objects, more):
+    return {"data": {"objects": objects, "meta": {"count": len(objects), "more": more}}}
+
+
+def test_restcountries_pages_by_offset_and_asks_only_for_the_contracts_fields():
+    source = FakeRestCountries([
+        _page([{"codes": {"alpha_3": "KEN"}, "region": "Africa"}, {"codes": {"alpha_3": "TZA"}}], True),
+        _page([{"codes": {"alpha_3": "UGA"}}], False),
+    ])
+    cols = [SourceColumn("alpha_3", "alpha_3", type="string", source_path="codes.alpha_3"),
+            SourceColumn("region", "region", type="string")]
+    rows = [r["alpha_3"] for batch in source.read(_request("countries", cols, COUNTRIES_PATH, batch_size=2))
+            for r in batch]
+
+    assert rows == ["KEN", "TZA", "UGA"]
+    assert [params["offset"] for _, params in source.calls] == [0, 2]
+    assert source.calls[0][1] == {"limit": 2, "offset": 0, "response_fields": "codes.alpha_3,region"}
+
+
+COUNTRY_COLS = [
+    SourceColumn("alpha_3", "alpha_3", type="string", source_path="codes.alpha_3"),
+    SourceColumn("updated", "updated", type="epoch_seconds", source_path="_meta.lastUpdatedTimestamp"),
+]
+
+
+def test_restcountries_fails_when_no_record_carries_a_contract_path():
+    """The API ignores unknown response_fields - a typo would otherwise load as an all-null column"""
+    source = FakeRestCountries([_page([{"codes": {"alpha_3": "KEN"}, "_meta": {}}], False)])
+    cols = [*COUNTRY_COLS, SourceColumn("alpha_3x", "alpha_3x", type="string", source_path="codes.alpha3")]
+    with pytest.raises(ConnectorError, match=r"no record on the first page \(1 rows\) has "
+                                             r"_meta.lastUpdatedTimestamp, codes.alpha3 - misspelled"):
+        list(source.read(_request("countries", cols, COUNTRIES_PATH)))
+
+
+def test_restcountries_a_null_value_is_not_a_missing_path():
+    source = FakeRestCountries([_page([{"codes": {"alpha_3": None}, "_meta": {"lastUpdatedTimestamp": None}}],
+                                      False)])
+    [[row]] = list(source.read(_request("countries", COUNTRY_COLS, COUNTRIES_PATH)))
+    assert row == {"alpha_3": None, "updated": None}
+
+
+def test_restcountries_sends_the_key_as_a_bearer_token():
+    source = FakeRestCountries([])
+    assert source.client.session.headers["Authorization"] == "Bearer k"
+    assert source.client.session.auth is None
+
+
+def test_restcountries_needs_an_api_key():
+    with pytest.raises(ConnectorValidationError, match="needs password = the API key"):
+        FakeRestCountries([], password=None)
+
+
+def test_restcountries_refuses_an_unexpected_body():
+    cols = [SourceColumn("alpha_3", "alpha_3", type="string", source_path="codes.alpha_3")]
+    with pytest.raises(ConnectorValidationError, match=r"expected \{data: \{objects"):
+        list(FakeRestCountries([[{"name": "x"}]]).read(_request("countries", cols, COUNTRIES_PATH)))
+
+
+def _country(code, ts):
+    return {"codes": {"alpha_3": code}, "_meta": {"lastUpdatedTimestamp": ts}}
+
+
+WATERMARK = datetime(2026, 12, 24, 15, 52, 48, tzinfo=timezone.utc)  # = 1798127568
+
+
+def _countries_read(last_value, inclusive=True):
+    source = FakeRestCountries([
+        _page([_country("OLD", 1798127000), _country("SAME", 1798127568)], True),
+        _page([_country("NEW", 1798130000), _country("NUL", None), _country("OLD2", 1)], False),
+    ])
+    request = _request("countries", COUNTRY_COLS, COUNTRIES_PATH, batch_size=2, incremental_key="updated",
+                       last_value=last_value, inclusive=inclusive)
+    return source, [[row["alpha_3"] for row in batch] for batch in source.read(request)]
+
+
+def test_restcountries_without_a_watermark_passes_every_row():
+    source, batches = _countries_read(None)
+    assert batches == [["OLD", "SAME"], ["NEW", "NUL", "OLD2"]]
+    assert "_meta.lastUpdatedTimestamp" in source.calls[0][1]["response_fields"]
+
+
+@pytest.mark.parametrize("inclusive, expected", [
+    (True, [["SAME"], ["NEW", "NUL"]]),  # upsert: >= the watermark; a null key can't be compared, so it passes
+    (False, [["NEW", "NUL"]]),  # append: > the watermark; a batch with nothing past it isn't yielded
+])
+def test_restcountries_fetches_everything_and_passes_only_rows_past_the_watermark(inclusive, expected):
+    source, batches = _countries_read(WATERMARK, inclusive)
+    assert batches == expected
+    assert [params["offset"] for _, params in source.calls] == [0, 2]  # Still the full list
+
+
+def test_restcountries_a_watermark_of_another_type_fails():
+    with pytest.raises(ConnectorValidationError, match="can't compare .* with the saved watermark '2026'"):
+        _countries_read("2026")

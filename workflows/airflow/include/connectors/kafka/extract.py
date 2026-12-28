@@ -27,9 +27,15 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterator, List, Optional
 
-from include.connectors.base import ConnectorError, ReadRequest, Row, SourceConnector
+from include.connectors.base import (
+    ConnectorConnectionError,
+    ConnectorValidationError,
+    ReadRequest,
+    SourceConnector,
+)
 from include.connectors.kafka.client import consumer as make_consumer
-from include.connectors.records import extract_row
+from include.models import Row, SourceColumn
+from include.parsers import parse
 
 logger = logging.getLogger(__name__)
 
@@ -44,9 +50,10 @@ def message_record(msg) -> Optional[Dict[str, Any]]:
     try:
         record = json.loads(value)
     except (ValueError, UnicodeDecodeError) as e:
-        raise ConnectorError(f"Kafka: {msg.topic()}[{msg.partition()}]@{msg.offset()} is not JSON: {e}") from e
+        raise ConnectorValidationError(
+            f"Kafka: {msg.topic()}[{msg.partition()}]@{msg.offset()} is not JSON: {e}") from e
     if not isinstance(record, dict):
-        raise ConnectorError(f"Kafka: {msg.topic()}[{msg.partition()}]@{msg.offset()} is not a JSON object")
+        raise ConnectorValidationError(f"Kafka: {msg.topic()}[{msg.partition()}]@{msg.offset()} is not a JSON object")
 
     ts_type, ts_ms = msg.timestamp()
     key = msg.key()
@@ -70,15 +77,17 @@ class KafkaSource(SourceConnector):
     def read(self, request: ReadRequest) -> Iterator[List[Row]]:
         options = request.endpoint.options
         if request.incremental_key:
-            raise ConnectorError("Kafka sources track progress with consumer-group offsets - remove incremental_key")
+            raise ConnectorValidationError(
+                "Kafka sources track progress with consumer-group offsets - remove incremental_key")
         if options.get("format") != "json":
-            raise ConnectorError(f"Kafka: source_options.format must be 'json', got {options.get('format')!r}")
+            raise ConnectorValidationError(
+                f"Kafka: source_options.format must be 'json', got {options.get('format')!r}")
         group_id = options.get("group_id") or self.conn.extra.get("group.id")
         if not group_id:
-            raise ConnectorError("Kafka: source_options.group_id is required")
+            raise ConnectorValidationError("Kafka: source_options.group_id is required")
         start = request.endpoint.require_option("start", "Kafka")
         if start not in ("earliest", "latest"):
-            raise ConnectorError(f"Kafka: source_options.start must be earliest or latest, got {start!r}")
+            raise ConnectorValidationError(f"Kafka: source_options.start must be earliest or latest, got {start!r}")
 
         self._topic = request.endpoint.table
         self._consumer = make_consumer(self.conn, group_id, **{"enable.partition.eof": False})
@@ -97,7 +106,7 @@ class KafkaSource(SourceConnector):
             progressed = False
             for msg in messages:
                 if msg.error():
-                    raise ConnectorError(f"Kafka: {msg.error()}")
+                    raise ConnectorConnectionError(f"Kafka: {msg.error()}")
                 partition, offset = msg.partition(), msg.offset()
                 if partition not in ends or offset >= ends[partition]:
                     continue  # Past this run's end offset - next run's data
@@ -107,7 +116,7 @@ class KafkaSource(SourceConnector):
                 if record is None:
                     skipped += 1
                 else:
-                    batch.append(extract_row(record, request.columns))
+                    batch.append(_extract_json(record, request.columns))
                 if offset + 1 >= ends[partition]:
                     self._finish(ends, partition)
             # Transaction markers / compaction gaps: the last offset may never be delivered
@@ -123,7 +132,7 @@ class KafkaSource(SourceConnector):
                 batch = []
             idle = 0 if progressed else idle + 1
             if idle >= max_idle and ends:
-                raise ConnectorError(
+                raise ConnectorConnectionError(
                     f"Kafka: no progress after {idle} polls; partitions {sorted(ends)} not at their end offsets"
                 )
         if batch:
@@ -148,7 +157,7 @@ class KafkaSource(SourceConnector):
         metadata = self._consumer.list_topics(self._topic, timeout=METADATA_TIMEOUT)
         topic = metadata.topics.get(self._topic)
         if topic is None or topic.error is not None or not topic.partitions:
-            raise ConnectorError(f"Kafka: topic {self._topic!r} not found ({getattr(topic, 'error', None)})")
+            raise ConnectorValidationError(f"Kafka: topic {self._topic!r} not found ({getattr(topic, 'error', None)})")
 
         partitions = [_tp(self._topic, p) for p in sorted(topic.partitions)]
         committed = self._consumer.committed(partitions, timeout=METADATA_TIMEOUT)
@@ -179,3 +188,18 @@ def _tp(topic: str, partition: int, offset: Optional[int] = None):
     from confluent_kafka import TopicPartition  # Lazy, like the driver everywhere else
 
     return TopicPartition(topic, partition) if offset is None else TopicPartition(topic, partition, offset)
+
+
+def _extract_json(record: Dict[str, Any], columns: List[SourceColumn]) -> Row:
+    """One message (its JSON value + _kafka metadata) → a row: each column's source_path, parsed as its type"""
+    return {col.name: parse(col.type, _dig(record, col.source_path or col.name)) for col in columns}
+
+
+def _dig(record: Any, path: str) -> Any:
+    """Follow a dotted path (fields.status.name); None if any step is missing"""
+    value = record
+    for part in path.split("."):
+        if not isinstance(value, dict):
+            return None
+        value = value.get(part)
+    return value

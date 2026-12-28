@@ -2,8 +2,11 @@
 
 import subprocess
 import sys
+import types
 from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 from include.adapters import airflow as adapter
 from include.connectors.base import ConnParams
@@ -62,3 +65,38 @@ def test_sync_table_task_runs_the_typed_spec(monkeypatch):
     assert store is not None and no_store is None  # State only for incremental tables (connects lazily)
     assert store._table == '"airflow"."dataflow_sync_state"'  # In Airflow's schema (AIRFLOW_DB_SCHEMA), named
     assert second.incremental_key is None
+
+
+class AirflowFailException(Exception):
+    """Stands in for airflow.exceptions.AirflowFailException - Airflow isn't installed for unit tests"""
+
+
+@pytest.fixture
+def fake_airflow(monkeypatch):
+    module = types.ModuleType("airflow.exceptions")
+    module.AirflowFailException = AirflowFailException
+    monkeypatch.setitem(sys.modules, "airflow", types.ModuleType("airflow"))
+    monkeypatch.setitem(sys.modules, "airflow.exceptions", module)
+
+
+def _failing_task(monkeypatch, error):
+    def fake_run(spec, get_conn, state_store):
+        raise error
+
+    monkeypatch.setattr("include.sync.run", fake_run)
+    monkeypatch.setattr(adapter, "conn_params", lambda conn_id: ConnParams(conn_id=conn_id))
+    spec = next(s for s in load_table_specs() if not s.incremental_key)
+    return lambda: adapter.sync_table_task(spec.to_dict())
+
+
+def test_an_error_a_retry_cant_fix_fails_the_task_at_once(monkeypatch, fake_airflow):
+    error = ValueError("REST Countries: expected {data: {objects: [...]}}")
+    with pytest.raises(AirflowFailException, match="Not retried - ValueError: a wrong value") as raised:
+        _failing_task(monkeypatch, error)()
+    assert raised.value.__cause__ is error  # The original error and its traceback stay in the log
+
+
+def test_a_passing_error_is_raised_as_is_to_be_retried(monkeypatch, fake_airflow):
+    error = ConnectionResetError("connection reset by peer")
+    with pytest.raises(ConnectionResetError):
+        _failing_task(monkeypatch, error)()

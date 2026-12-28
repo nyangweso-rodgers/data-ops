@@ -10,7 +10,7 @@ import pytest
 from include.connectors.base import ConnectorError, ConnParams, Endpoint, ReadRequest
 from include.connectors.mysql import client as mysql_client
 from include.connectors.mysql import extract, load
-from include.loaders.schema import SourceColumn, TableSchema, TargetColumn
+from include.models import SourceColumn, TableSchema, TargetColumn
 
 SCHEMA = TableSchema([], [TargetColumn("id", "bigint", nullable=False), TargetColumn("name", "varchar(50)")])
 COLS = [SourceColumn("id", "id"), SourceColumn("updatedAt", "updated_at")]

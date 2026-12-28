@@ -14,7 +14,7 @@ Same function names in every database client (postgres/client.py), so callers - 
 from contextlib import closing, contextmanager
 from typing import Any, Dict, Iterator, Optional
 
-from include.connectors.base import ConnectorError, ConnParams
+from include.connectors.base import ConnectorConnectionError, ConnectorValidationError, ConnParams
 
 # MySQL error codes validate_conn explains - anything else is reported as MySQL says it
 CANT_REACH = {2002, 2003, 2005, 2006, 2013}  # socket, host down, unknown host, gone away, lost connection
@@ -69,12 +69,13 @@ def validate_conn(conn: ConnParams) -> None:
     except MySQLdb.OperationalError as e:
         code = e.args[0] if e.args else None
         if code in CANT_REACH:
-            raise ConnectorError(f"MySQL: can't reach {where} - check host and port ({e})") from e
+            raise ConnectorConnectionError(f"MySQL: can't reach {where} - check host and port ({e})") from e
         if code in ACCESS_DENIED:
-            raise ConnectorError(f"MySQL: login {conn.login!r} refused on {where} - check login/password") from e
+            raise ConnectorValidationError(
+                f"MySQL: login {conn.login!r} refused on {where} - check login/password") from e
         if code == UNKNOWN_DATABASE:
-            raise ConnectorError(f"MySQL: database {conn.database!r} doesn't exist on {where}") from e
-        raise ConnectorError(f"MySQL: {where}: {e}") from e
+            raise ConnectorValidationError(f"MySQL: database {conn.database!r} doesn't exist on {where}") from e
+        raise ConnectorConnectionError(f"MySQL: {where}: {e}") from e
 
 
 def create_database(conn: ConnParams, name: str) -> bool:
@@ -89,8 +90,8 @@ def create_database(conn: ConnParams, name: str) -> bool:
         if cur.fetchone():
             return False
         if not conn.extra.get("create_database"):
-            raise ConnectorError(f"MySQL: database {name!r} doesn't exist on {conn.host} - create it, or set "
-                                 "create_database: true on the connection (test databases only)")
+            raise ConnectorValidationError(f"MySQL: database {name!r} doesn't exist on {conn.host} - create it, or set "
+                                           "create_database: true on the connection (test databases only)")
         cur.execute(f"CREATE DATABASE IF NOT EXISTS {quote_ident(name)}")  # IF NOT EXISTS: a racing task
         return True
 

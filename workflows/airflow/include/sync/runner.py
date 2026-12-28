@@ -16,15 +16,24 @@ Orchestrator-agnostic: the caller passes get_conn(conn_id) → ConnParams.
 
 import logging
 import time
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
 from include import transforms
 from include.connectors import registry
-from include.connectors.base import ConnParams, Endpoint, ReadRequest, Row, SinkConnector, SourceConnector
+from include.connectors.base import (
+    ConnectorError,
+    ConnParams,
+    Endpoint,
+    ReadRequest,
+    SinkConnector,
+    SourceConnector,
+)
 from include.loaders.config import SCHEMAS_ROOT, SQL_ROOT, EndpointSpec, TableSpec
-from include.loaders.schema import SYNC_AT_COLUMN, TableSchema, load_schema
+from include.loaders.schema import SYNC_AT_COLUMN, load_schema
+from include.models import Row, TableSchema
 from include.sync.state import StateStore, max_watermark
 
 logger = logging.getLogger(__name__)
@@ -89,8 +98,10 @@ def run(
         f", transforms {pipeline.names}" if pipeline else "",
     )
 
-    source = source or registry.source_class(spec.source.connector)(get_conn(spec.source.conn_id))
-    sink = sink or registry.sink_class(spec.sink.connector)(get_conn(spec.sink.conn_id))
+    with on_side("source"):
+        source = source or registry.source_class(spec.source.connector)(get_conn(spec.source.conn_id))
+    with on_side("destination"):
+        sink = sink or registry.sink_class(spec.sink.connector)(get_conn(spec.sink.conn_id))
 
     request = ReadRequest(
         endpoint=_endpoint(spec.source, spec.source_options, read=True),
@@ -108,10 +119,11 @@ def run(
     with source, sink:
         # Upserts never put an older copy back: the incremental_key is the version column
         version_column = schema.source_column(incremental_key).target if incremental_key and mode == "upsert" else None
-        sink.prepare(_endpoint(spec.sink, spec.sink_options, read=False, version_column=version_column),
-                     schema, mode, primary_key)
+        with on_side("destination"):
+            sink.prepare(_endpoint(spec.sink, spec.sink_options, read=False, version_column=version_column),
+                         schema, mode, primary_key)
         try:
-            for batch in source.read(request):
+            for batch in read_on_side(source.read(request)):
                 batches += 1
                 rows_read += len(batch)
                 if incremental_key:  # From the raw batch: rows a filter drops are still "seen"
@@ -119,13 +131,16 @@ def run(
                 rows = pipeline.apply(batch)
                 rows_dropped += len(batch) - len(rows)
                 if rows:
-                    rows_written += sink.write(to_target_rows(rows, schema, sync_at))
+                    with on_side("destination"):
+                        rows_written += sink.write(to_target_rows(rows, schema, sync_at))
                 logger.info("Batch %d: %d rows, %d kept (total read %d)", batches, len(batch), len(rows), rows_read)
         except BaseException:
             sink.finalize(success=False)
             raise
-        sink.finalize(success=True)
-        source.commit()  # e.g. Kafka offsets - only once the data is safely in the sink
+        with on_side("destination"):
+            sink.finalize(success=True)
+        with on_side("source"):
+            source.commit()  # e.g. Kafka offsets - only once the data is safely in the sink
 
     if incremental_key and mode != "replace" and rows_read and watermark != previous:
         state_store.save(spec.state_key, incremental_key, watermark, rows_read)
@@ -134,6 +149,23 @@ def run(
                        round(time.monotonic() - started, 1), rows_dropped, sync_at)
     logger.info("Done: %s", result.to_dict())
     return result
+
+
+@contextmanager
+def on_side(side: str) -> Iterator[None]:
+    """A connector error raised inside gets its side (source / destination), unless it named one"""
+    try:
+        yield
+    except ConnectorError as e:
+        if e.side is None:
+            e.side = side
+        raise
+
+
+def read_on_side(batches: Iterator[List[Row]]) -> Iterator[List[Row]]:
+    """source.read(), with its connector errors marked as the source's"""
+    with on_side("source"):
+        yield from batches
 
 
 def to_target_rows(batch: List[Row], schema: TableSchema, sync_at: Optional[datetime] = None) -> List[Row]:

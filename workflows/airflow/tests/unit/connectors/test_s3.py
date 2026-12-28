@@ -9,7 +9,7 @@ import pytest
 from include.connectors.base import ConnectorError, ConnParams, Endpoint, ReadRequest
 from include.connectors.s3 import client as s3_client
 from include.connectors.s3 import extract, load
-from include.loaders.schema import SourceColumn, TableSchema, TargetColumn
+from include.models import SourceColumn, TableSchema, TargetColumn
 
 CSV = {"format": "csv", "encoding": "utf-8", "delimiter": ","}
 JSONL = {"format": "jsonl", "encoding": "utf-8"}
@@ -66,7 +66,7 @@ def test_csv_and_gzip_jsonl_are_typed_and_rebatched(s3):
         "in/orders/b.jsonl.gz": (gzip.compress(b'{"id": "3", "amount": "4.0", "paid": true}\n'), _ts(2)),
         "in/orders_old/x.csv": (b"id\n99\n", _ts(1)),  # Different prefix - never read
     }
-    cols = [SourceColumn("id", "id", type="bigint"), SourceColumn("amount", "amount", type="double"),
+    cols = [SourceColumn("id", "id", type="integer"), SourceColumn("amount", "amount", type="number"),
             SourceColumn("paid", "paid", type="boolean"), SourceColumn("file", "file", source_path="_file.key")]
     source = extract.S3Source(ConnParams(extra={"bucket": "b"}))
 

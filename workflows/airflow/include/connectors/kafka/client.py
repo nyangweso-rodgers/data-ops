@@ -14,7 +14,7 @@ so broker logs, metrics and quotas name the task. A client.id in the connection 
 
 from typing import Any, Dict
 
-from include.connectors.base import ConnectorError, ConnParams
+from include.connectors.base import ConnectorValidationError, ConnParams
 
 
 def config(conn: ConnParams, **overrides: Any) -> Dict[str, Any]:
@@ -24,7 +24,8 @@ def config(conn: ConnParams, **overrides: Any) -> Dict[str, Any]:
         if not servers and conn.host:
             servers = conn.host if ":" in conn.host or not conn.port else f"{conn.host}:{conn.port}"
         if not servers:
-            raise ConnectorError("Kafka: no bootstrap.servers - set it in the connection extra (or host:port)")
+            raise ConnectorValidationError(
+                "Kafka: no bootstrap.servers - set it in the connection extra (or host:port)")
         cfg["bootstrap.servers"] = servers
     if conn.login and "sasl.username" not in cfg:
         cfg["sasl.username"] = conn.login

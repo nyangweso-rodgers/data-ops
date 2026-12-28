@@ -49,6 +49,8 @@ import re
 from dataclasses import dataclass
 from typing import Callable, Dict, Optional, Set, Tuple, Union
 
+from include.parsers import PARSERS
+
 FILE = "include/mappers/type_mapper.py"
 
 Args = Tuple[str, ...]
@@ -574,6 +576,27 @@ QUOTES_API_TO_MYSQL: Dict[str, Entry] = {
     "string_list": "json",  # MySQL has no arrays - a JSON array
 }
 
+# REST Countries v5 (GET /countries/v5) - JSON values as sent: numbers stay numbers, lists stay lists.
+RESTCOUNTRIES_API_TO_POSTGRES: Dict[str, Entry] = {
+    # Integer types
+    "integer": "bigint",  # population - beyond int4 for the largest countries
+
+    # Floating-point types
+    "number": "double precision",  # area in km²
+
+    # Boolean types
+    "boolean": "boolean",
+
+    # String types
+    "string": "text",
+
+    # Date/Time types
+    "epoch_seconds": "timestamptz",  # _meta.lastUpdatedTimestamp - Unix seconds, read as UTC
+
+    # Other types
+    "string_list": "text[]",
+}
+
 # ============================================================================
 # Registry - (contract source.type, sink connector) → table
 # ============================================================================
@@ -590,6 +613,7 @@ TYPE_MAPS: Dict[Tuple[str, str], Dict[str, Entry]] = {
     ("quotes_api", "postgres"): QUOTES_API_TO_POSTGRES,
     ("quotes_api", "clickhouse"): QUOTES_API_TO_CLICKHOUSE,
     ("quotes_api", "mysql"): QUOTES_API_TO_MYSQL,
+    ("restcountries_api", "postgres"): RESTCOUNTRIES_API_TO_POSTGRES,
 }
 
 SOURCES = sorted({source for source, _ in TYPE_MAPS})
@@ -617,6 +641,7 @@ STRING_TYPES: Dict[str, Set[str]] = {
     "jira_api": {"string"},
     "ccs_api": {"string"},
     "quotes_api": {"string"},
+    "restcountries_api": {"string"},
 }
 # String types whose parameter is a length: varchar(255) → 255
 LENGTH_TYPES: Dict[str, Set[str]] = {
@@ -625,7 +650,13 @@ LENGTH_TYPES: Dict[str, Set[str]] = {
     "jira_api": set(),
     "ccs_api": set(),
     "quotes_api": set(),
+    "restcountries_api": set(),
 }
+
+
+# Sources whose values arrive as JSON / text and go through include/parsers/ (the SQL sources'
+# drivers hand over typed values): every *_api dialect - the suffix API contracts carry
+PARSED_SOURCE_SUFFIX = "_api"
 
 
 def _table_name(source: str, sink: str) -> str:
@@ -653,6 +684,10 @@ def _check_tables() -> None:
             problems.append(f"STRING_TYPES[{source!r}] has {stray}, which no {source.upper()}_TO_* table maps")
         if stray := sorted(LENGTH_TYPES[source] - STRING_TYPES[source]):
             problems.append(f"LENGTH_TYPES[{source!r}] has {stray}, which are not in STRING_TYPES")
+        # API contracts are read from JSON: every type their tables map must have a parser
+        if source.endswith(PARSED_SOURCE_SUFFIX) and (unparsed := sorted(every - set(PARSERS))):
+            problems.append(f"{source.upper()}_TO_* tables map {unparsed}, which include/parsers/parsers.py "
+                            "can't parse")
     for sink in SINKS:
         for constant, templates in (("SYNC_AT_TYPES", SYNC_AT_TYPES), ("ARRAY_TEMPLATES", ARRAY_TEMPLATES)):
             if sink not in templates:

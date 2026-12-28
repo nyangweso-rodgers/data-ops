@@ -57,6 +57,8 @@ dags/etl/etl_factory.py        one DAG per (pipeline × frequency tier), one tas
 include/sync/runner.py         extract → transforms → load, in batches; saves the watermark
 include/connectors/<system>/   client.py (connection), extract.py (source), load.py (sink)
 include/mappers/type_mapper.py source type → destination type, from explicit tables
+include/models/                the shapes every layer shares: columns, table layout, Row
+include/parsers/               contract type name → parsed value, for JSON / text sources
 ```
 
 Only `include/adapters/` imports Airflow. The rest of `include/` is orchestrator-agnostic. The
@@ -228,6 +230,25 @@ tables, the config file and the schedule. Every database session a task opens is
 `airflow:<dag_id>.<task_id>` (Postgres `application_name`, ClickHouse `client_name`, Kafka
 `client.id`), so a slow query leads straight back to its DAG and table.
 
+**Retries only where they can help.** Every task gets 2 retries, 5 minutes apart and doubling.
+A failure that would only repeat skips them and fails at once (red, "Not retried - <reason>" in
+the log). Connectors decide for their own errors: a `ConnectorValidationError` (wrong config,
+contract or data) fails at once, a `ConnectorConnectionError` (can't reach the system, no answer
+in time) retries, and the log says whether the source or the destination failed. For other
+errors, failing at once covers:
+
+- config and contract errors, and plain `ValueError`/`TypeError`/`KeyError`;
+- database errors about the statement or the data: a duplicate key, a NOT NULL violation, a
+  missing table or column, no privilege;
+- a database that refuses the login or doesn't exist;
+- HTTP 4xx answers other than 408 and 429.
+
+Lost connections, timeouts, deadlocks, HTTP 408/429/5xx and any error not listed keep their
+retries. The rules are in `include/sync/errors.py`.
+
+**Watching a run.** Open the DAG's **Grid** view (it refreshes while a run is active), click the
+task's square and open **Logs**: the log of a running task updates as it writes.
+
 The one hand-written DAG is `dags/maintenance/cleanup_airflow_logs.py` (`airflow_log_cleanup`),
 which keeps local logs bounded. See `docs/architecture.md`.
 
@@ -243,6 +264,7 @@ which keeps local logs bounded. See `docs/architecture.md`.
 | `etl_ccs_to_clickhouse__daily_hourly` | CCS call records → ClickHouse Cloud `ccs` | hourly, Mon-Sat |
 | `etl_quotes_api_to_postgres_local__daily_30mins` | Quotable → local Postgres `quotes_test.quotes` (test) | every 30 min |
 | `etl_quotes_api_to_mysql_local__daily_30mins` | Quotable → local MySQL `quotes_test` (test) | every 30 min |
+| `etl_restcountries_api_to_postgres_local__daily` | REST Countries → local Postgres `public.countries` (test; needs `RESTCOUNTRIES_API_KEY`) | daily 23:30 EAT |
 
 # Integrating dbt with Airflow
 

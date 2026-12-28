@@ -3,8 +3,9 @@
 import pytest
 
 from include.loaders.config import SCHEMAS_ROOT, load_table_specs
-from include.loaders.schema import SYNC_AT_COLUMN, SchemaError, load_contract, load_schema, snake_case
+from include.loaders.schema import SYNC_AT_COLUMN, load_contract, load_schema, snake_case
 from include.mappers import type_mapper as mapper
+from include.models import SchemaError
 
 CONTRACTS = sorted(p.relative_to(SCHEMAS_ROOT).as_posix() for p in SCHEMAS_ROOT.rglob("*.yml"))
 

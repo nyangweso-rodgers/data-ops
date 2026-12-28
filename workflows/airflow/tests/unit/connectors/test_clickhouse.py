@@ -9,7 +9,7 @@ import pytest
 from include.connectors.base import ConnectorError, ConnParams, Endpoint, ReadRequest
 from include.connectors.clickhouse import client as ch_client
 from include.connectors.clickhouse import extract, load
-from include.loaders.schema import SourceColumn, TableSchema, TargetColumn
+from include.models import SourceColumn, TableSchema, TargetColumn
 
 COLS = [SourceColumn("id", "id"), SourceColumn("updated_at", "updated_at")]
 SCHEMA = TableSchema(COLS, [TargetColumn("id", "UInt64"), TargetColumn("updated_at", "DateTime64(3, 'UTC')"),

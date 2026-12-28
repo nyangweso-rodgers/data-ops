@@ -17,7 +17,7 @@ Same function names as the other database clients - BigQuery's schema is a datas
 import json
 from typing import Any, Optional
 
-from include.connectors.base import ConnectorError, ConnParams
+from include.connectors.base import ConnectorValidationError, ConnParams
 
 GCP_PREFIX = "extra__google_cloud_platform__"
 SCOPES = ["https://www.googleapis.com/auth/cloud-platform"]
@@ -72,11 +72,11 @@ def quote_ident(name: str) -> str:
 def table_ref(project: Optional[str], dataset: Optional[str], table: str) -> str:
     """`project.dataset.table` as one quoted path - BigQuery's preferred form"""
     if not dataset:
-        raise ConnectorError(f"BigQuery: table '{table}' needs a dataset - set `schema` on the source/sink")
+        raise ConnectorValidationError(f"BigQuery: table '{table}' needs a dataset - set `schema` on the source/sink")
     parts = [p for p in (project, dataset, table) if p]
     for p in parts:
         if "`" in p:
-            raise ConnectorError(f"BigQuery: invalid name {p!r}")
+            raise ConnectorValidationError(f"BigQuery: invalid name {p!r}")
     return "`" + ".".join(parts) + "`"
 
 

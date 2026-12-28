@@ -24,14 +24,32 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterator, List, Literal, Optional
 
-from include.loaders.schema import SourceColumn, TableSchema
+from include.models import Row, SourceColumn, TableSchema
 
-Row = Dict[str, Any]
 WriteMode = Literal["append", "upsert", "replace"]
+SIDES = ("source", "destination")
 
 
 class ConnectorError(Exception):
-    """Raised for connector configuration or runtime failures"""
+    """
+    Base of every connector error - never raised itself: raise one of the two kinds below, so
+    the error says whether a retry can help (include/sync/errors.py reads the kind). `side` is
+    source or destination; the runner fills it in when the connector didn't.
+    """
+
+    def __init__(self, message: str, *, side: Optional[str] = None):
+        super().__init__(message)
+        if side is not None and side not in SIDES:
+            raise ValueError(f"side must be one of {SIDES}, got {side!r}")
+        self.side = side
+
+
+class ConnectorValidationError(ConnectorError):
+    """Config, contract or data is wrong - the same run fails the same way, so it is never retried"""
+
+
+class ConnectorConnectionError(ConnectorError):
+    """The system couldn't be reached, or didn't answer in time - it may pass, so it is retried"""
 
 
 FIELDS = ("host", "port", "login", "password", "database")
@@ -70,8 +88,8 @@ class ConnParams:
         """A field (host, port, ...) or setting (extra) the connector can't work without - missing fails loudly"""
         value = getattr(self, name) if name in FIELDS else self.extra.get(name)
         if value is None or value == "":
-            raise ConnectorError(f"connection {self.conn_id or '(unnamed)'} has no {name} - set it in "
-                                 "include/configs/_shared/connections.yml")
+            raise ConnectorValidationError(f"connection {self.conn_id or '(unnamed)'} has no {name} - set it in "
+                                           "include/configs/_shared/connections.yml")
         return value
 
 
@@ -96,8 +114,9 @@ class Endpoint:
         """
         value = self.options.get(name)
         if value is None or value == "":
-            raise ConnectorError(f"{connector} {self.table or '(query)'!r}: source_options.{name} is required - "
-                                 "set it in the pipeline config")
+            raise ConnectorValidationError(
+                f"{connector} {self.table or '(query)'!r}: source_options.{name} is required - "
+                "set it in the pipeline config")
         return value
 
 
@@ -108,8 +127,8 @@ def require_database(endpoint: Endpoint, connector: str, side: str) -> str:
     backstop for connectors used outside it.
     """
     if not endpoint.database:
-        raise ConnectorError(f"{connector} {side} {endpoint.table or '(query)'!r} names no database - "
-                             f"set {side}.database in the pipeline config")
+        raise ConnectorValidationError(f"{connector} {side} {endpoint.table or '(query)'!r} names no database - "
+                                       f"set {side}.database in the pipeline config")
     return endpoint.database
 
 
@@ -123,7 +142,8 @@ def check_version_column(endpoint: "Endpoint", columns: List[str], mode: str) ->
     if mode != "upsert" or not endpoint.version_column:
         return None
     if endpoint.version_column not in columns:
-        raise ConnectorError(f"version column {endpoint.version_column!r} is not a destination column: {columns}")
+        raise ConnectorValidationError(
+            f"version column {endpoint.version_column!r} is not a destination column: {columns}")
     return endpoint.version_column
 
 
