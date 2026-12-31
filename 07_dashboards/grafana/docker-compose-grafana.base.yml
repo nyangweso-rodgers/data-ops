@@ -3,15 +3,32 @@
 # (Grafana, Prometheus, Loki, Alloy, and one exporter per monitored service: Postgres, MySQL, Kafka)
 # Architecture: docs/architecture.md
 #
-# Not run on its own: nothing is published to the host and Grafana and the exporters have no
-# login. Each environment file extends these services and sets those. The root
-# docker-compose.yml extends dev.yml.
+# Not run on its own: nothing is published to the host, the exporters have no login and Grafana
+# has no database. Each environment file extends these services and sets those: dev.yml the local
+# postgres container, prod.yml RDS. The root docker-compose.yml extends dev.yml.
 #
 # Usage:
 #   Dev:  make grafana-dev-up   (= docker-compose -p data-ops --env-file ../../.env --env-file ../../ports.env -f docker-compose-grafana.dev.yml up -d)
 #   Prod: make grafana-prod-up  (= docker-compose -p data-ops --env-file ../../.env --env-file ../../ports.env -f docker-compose-grafana.prod.yml up -d)
 
 services:
+  # ============================================================================
+  # GRAFANA INIT DB - creates Grafana's database and schema if missing, then exits
+  # ============================================================================
+  grafana-init-db:
+    build:
+      context: .
+      dockerfile: services/grafana-init-db/Dockerfile # postgres (for psql)
+    image: grafana-init-db
+    container_name: grafana-init-db
+    # GRAFANA_DB_* is set in dev.yml / prod.yml
+    entrypoint: ["bash", "/scripts/init_db.sh"]
+    volumes:
+      - ./scripts/init_db.sh:/scripts/init_db.sh:ro
+    restart: "no"
+    networks:
+      - data-ops-network
+
   # ============================================================================
   # GRAFANA - dashboards
   # ============================================================================
@@ -21,7 +38,21 @@ services:
       dockerfile: services/grafana/Dockerfile # grafana/grafana
     image: grafana
     container_name: grafana
+    depends_on:
+      grafana-init-db:
+        condition: service_completed_successfully
     environment:
+      # Grafana's own data is in Postgres. dev.yml / prod.yml set GRAFANA_DB_*, and Grafana fills
+      # them in here ($$__env{X} = its own syntax for "the environment variable X"). search_path
+      # puts its tables in the schema.
+      GF_DATABASE_URL: postgres://$$__env{GRAFANA_DB_USER}:$$__env{GRAFANA_DB_PASSWORD}@$$__env{GRAFANA_DB_HOST}:$$__env{GRAFANA_DB_PORT}/$$__env{GRAFANA_DB_NAME}?search_path=$$__env{GRAFANA_DB_SCHEMA}
+      GF_DATABASE_SSL_MODE: $$__env{GRAFANA_DB_SSLMODE}
+      GF_DATABASE_MAX_OPEN_CONN: 20 # the default is no limit, and other apps share this Postgres
+      # Encrypts the passwords Grafana stores (data sources, alert contact points). Grafana has two
+      # settings for it, both with a publicly known default. Don't change the key once in use:
+      # docs/architecture.md, "Secret key".
+      GF_SECURITY_SECRET_KEY: &grafana-secret-key ${GF_SECURITY_SECRET_KEY:?set in the env file}
+      GF_SECRETS_MANAGER_ENCRYPTION_SECRET_KEY_V1_SECRET_KEY: *grafana-secret-key
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
@@ -29,10 +60,10 @@ services:
     volumes:
       - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./config/grafana/dashboards:/etc/grafana/dashboards:ro
-      - grafana-data:/var/lib/grafana
+      - grafana-data:/var/lib/grafana # plugins and the search index
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
-      start_period: 60s # the first start creates its database
+      start_period: 60s # the first start creates its tables
       interval: 10s
       timeout: 5s
       retries: 10
@@ -81,10 +112,11 @@ services:
       - data-ops-network
 
   # ============================================================================
-  # ALLOY - reads the logs of every container on this machine and sends them to Loki
+  # ALLOY - sends every container's logs to Loki, and measures the machine and its containers
   # ============================================================================
-  # It finds and reads containers through the Docker socket. That is full control of Docker, and
-  # :ro doesn't limit it (it only protects the socket file) - so treat this container as admin.
+  # It finds and reads containers through the Docker and containerd sockets. That is full control of
+  # Docker, and :ro doesn't limit it (it only protects the socket file). It can also read every file
+  # on the machine (/rootfs), which it needs to measure the disks - so treat this container as admin.
   alloy:
     build:
       context: .
@@ -102,6 +134,9 @@ services:
     volumes:
       - ./config/alloy:/etc/alloy:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro # container names
+      - /:/rootfs:ro
+      - /sys:/sys:ro
       - alloy-data:/var/lib/alloy/data
     healthcheck: # the image has bash, but no wget or curl
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/12345 && printf 'GET /-/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]

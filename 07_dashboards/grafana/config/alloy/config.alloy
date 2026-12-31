@@ -1,6 +1,12 @@
 // 07_dashboards/grafana/config/alloy/config.alloy
-// Reads the logs of every running container on this machine and sends them to Loki.
+// 1. Reads the logs of every running container on this machine and sends them to Loki.
+// 2. Measures the machine and its containers. Prometheus fetches the numbers from here
+//    (config/prometheus/prometheus.yml, jobs alloy-machine and alloy-containers).
 // After a change: docker restart alloy. See the pipeline at work: Alloy's own UI (ALLOY_HOST_PORT).
+
+// ---------------------------------------------------------------------------
+// 1. Logs
+// ---------------------------------------------------------------------------
 
 // Which containers exist. New ones are picked up within refresh_interval.
 discovery.docker "containers" {
@@ -51,4 +57,31 @@ loki.write "loki" {
 	endpoint {
 		url = "http://loki:3100/loki/api/v1/push"
 	}
+}
+
+// ---------------------------------------------------------------------------
+// 2. Metrics - renaming a component changes its address in prometheus.yml
+// ---------------------------------------------------------------------------
+
+// The machine: CPU, memory, disks. The machine's files are mounted at /rootfs.
+prometheus.exporter.unix "machine" {
+	rootfs_path    = "/rootfs"
+	procfs_path    = "/rootfs/proc"
+	sysfs_path     = "/rootfs/sys"
+	set_collectors = ["cpu", "diskstats", "filesystem", "loadavg", "meminfo", "stat", "vmstat"]
+
+	// Real disks only. The second list hides Docker Desktop's duplicates of the same disks; what is
+	// left there is /mnt/host/c (the Windows C: drive) and /var/lib (Docker's own disk).
+	filesystem {
+		fs_types_exclude     = "^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|fuse.*|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|pstore|rootfs|securityfs|squashfs|sysfs|tmpfs|tracefs)$"
+		mount_points_exclude = "^/(dev|proc|run|sys|tmp|parent-distro)($|/)|^/usr/lib/(wsl|modules)($|/)|^/mnt$|^/mnt/(docker-desktop-disk|host/wslg?)($|/)|^/var/lib/(docker|containerd|kubelet)/.+"
+	}
+}
+
+// Each container: CPU, memory, network, disk writes, start time, health
+prometheus.exporter.cadvisor "containers" {
+	docker_host            = "unix:///var/run/docker.sock"
+	docker_only            = true
+	store_container_labels = false
+	enabled_metrics        = ["cpu", "memory", "network", "diskIO"]
 }

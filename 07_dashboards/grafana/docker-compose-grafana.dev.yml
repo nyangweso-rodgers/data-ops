@@ -2,10 +2,11 @@
 # Development - each service extends docker-compose-grafana.base.yml
 #
 # Prerequisites:
-#   - GF_SECURITY_ADMIN_USER, GF_SECURITY_ADMIN_PASSWORD, LOCAL_POSTGRES_DB_USER,
-#     LOCAL_POSTGRES_DB_PASSWORD, LOCAL_MYSQL_DB_USERNAME and LOCAL_MYSQL_DB_PASSWORD set in
-#     ../../.env - compose refuses to start without them
-#   - The services to monitor running: postgres and mysql (01-databases/), kafka (03_streaming/)
+#   - Set in ../../.env (compose refuses to start without them): GF_SECURITY_ADMIN_USER,
+#     GF_SECURITY_ADMIN_PASSWORD, GF_SECURITY_SECRET_KEY, LOCAL_POSTGRES_DB_*, POSTGRES_DB_PORT,
+#     LOCAL_MYSQL_DB_USERNAME, LOCAL_MYSQL_DB_PASSWORD
+#   - Postgres running (01-databases/): Grafana keeps its own data there
+#   - The other services to monitor running: mysql (01-databases/), kafka (03_streaming/)
 #   - Network must exist: docker network create data-ops-network
 #
 # Usage:
@@ -13,13 +14,32 @@
 #   (= docker-compose -p data-ops --env-file ../../.env --env-file ../../ports.env -f docker-compose-grafana.dev.yml up -d)
 #   The root docker-compose.yml extends these services too.
 
+# Grafana's own data - the local postgres container's shared database, with Grafana in its own
+# schema. grafana-init-db creates what is missing, and Grafana connects with the same values.
+x-grafana-dev-db: &grafana-dev-db
+  GRAFANA_DB_HOST: ${LOCAL_POSTGRES_DB_HOST:?set in .env}
+  GRAFANA_DB_PORT: ${POSTGRES_DB_PORT:?set in .env}
+  GRAFANA_DB_NAME: ${LOCAL_POSTGRES_DB_NAME:?set in .env}
+  GRAFANA_DB_SCHEMA: grafana
+  GRAFANA_DB_USER: ${LOCAL_POSTGRES_DB_USER:?set in .env}
+  GRAFANA_DB_PASSWORD: ${LOCAL_POSTGRES_DB_PASSWORD:?set in .env}
+  GRAFANA_DB_SSLMODE: disable # inside the docker network
+
 services:
+  grafana-init-db:
+    extends:
+      file: docker-compose-grafana.base.yml
+      service: grafana-init-db
+    environment: *grafana-dev-db # merged key by key into base's environment
+
   grafana:
     extends:
       file: docker-compose-grafana.base.yml
       service: grafana
     environment:
-      # Applied when grafana-data is first created; later: grafana cli admin reset-admin-password
+      <<: *grafana-dev-db
+      # Your login on the Grafana page (not the database's). Applied when its tables are first
+      # created; later: grafana cli admin reset-admin-password
       GF_SECURITY_ADMIN_USER: ${GF_SECURITY_ADMIN_USER:?set in .env}
       GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD:?set in .env}
     ports:

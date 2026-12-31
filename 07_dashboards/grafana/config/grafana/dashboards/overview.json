@@ -335,6 +335,38 @@
     },
     {
       "id": 5,
+      "type": "alertlist",
+      "title": "Alerts",
+      "description": "Firing, or about to fire. Rules: config/grafana/provisioning/alerting/rules.yml",
+      "options": {
+        "viewMode": "list",
+        "groupMode": "default",
+        "groupBy": [],
+        "maxItems": 20,
+        "sortOrder": 3,
+        "dashboardAlerts": false,
+        "alertName": "",
+        "alertInstanceLabelFilter": "",
+        "folder": null,
+        "datasource": "-- Grafana --",
+        "stateFilter": {
+          "firing": true,
+          "pending": true,
+          "recovering": true,
+          "noData": true,
+          "error": true,
+          "normal": false
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 5
+      }
+    },
+    {
+      "id": 6,
       "type": "stat",
       "title": "Postgres connections used",
       "description": "Open connections, as a share of max_connections.",
@@ -398,13 +430,13 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 4,
+        "y": 9,
         "w": 6,
         "h": 4
       }
     },
     {
-      "id": 6,
+      "id": 7,
       "type": "stat",
       "title": "MySQL connections used",
       "description": "Open connections, as a share of max_connections.",
@@ -468,13 +500,13 @@
       },
       "gridPos": {
         "x": 6,
-        "y": 4,
+        "y": 9,
         "w": 6,
         "h": 4
       }
     },
     {
-      "id": 7,
+      "id": 8,
       "type": "stat",
       "title": "Consumer lag",
       "description": "Messages not yet read, over all consumer groups.",
@@ -529,13 +561,13 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 4,
+        "y": 9,
         "w": 6,
         "h": 4
       }
     },
     {
-      "id": 8,
+      "id": 9,
       "type": "stat",
       "title": "Dead-letter messages",
       "description": "Messages a sink couldn't use, still in the dlq.* topics.",
@@ -594,13 +626,289 @@
       },
       "gridPos": {
         "x": 18,
-        "y": 4,
+        "y": 9,
         "w": 6,
         "h": 4
       }
     },
     {
-      "id": 9,
+      "id": 10,
+      "type": "stat",
+      "title": "Fullest disk",
+      "description": "Space used on the machine's fullest disk. Details: Machine dashboard.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(100 * (1 - node_filesystem_avail_bytes / node_filesystem_size_bytes))",
+          "legendFormat": "Fullest disk",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#0aac23",
+                "value": null
+              },
+              {
+                "color": "#fbb315",
+                "value": 70
+              },
+              {
+                "color": "#dc3c3d",
+                "value": 90
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "Machine memory used",
+      "description": "Memory programs can't get. On Docker Desktop: of its Linux VM.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "100 * (1 - max(node_memory_MemAvailable_bytes) / max(node_memory_MemTotal_bytes))",
+          "legendFormat": "Machine memory used",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#0aac23",
+                "value": null
+              },
+              {
+                "color": "#fbb315",
+                "value": 70
+              },
+              {
+                "color": "#dc3c3d",
+                "value": 90
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 13,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "Machine CPU used",
+      "description": "All processors together. On Docker Desktop: of its Linux VM.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "100 * (1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[$__rate_interval])))",
+          "legendFormat": "Machine CPU used",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#0aac23",
+                "value": null
+              },
+              {
+                "color": "#fbb315",
+                "value": 70
+              },
+              {
+                "color": "#dc3c3d",
+                "value": 90
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Container restarts, last hour",
+      "description": "Crashes and manual restarts. A recreated container doesn't count.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(changes(container_start_time_seconds{name!=\"\"}[1h])) or vector(0)",
+          "legendFormat": "Container restarts, last hour",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#0aac23",
+                "value": null
+              },
+              {
+                "color": "#fbb315",
+                "value": 1
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 13,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "id": 14,
       "type": "timeseries",
       "title": "Postgres transactions per second",
       "description": "All databases together.",
@@ -697,13 +1005,13 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 8,
+        "y": 17,
         "w": 12,
         "h": 8
       }
     },
     {
-      "id": 10,
+      "id": 15,
       "type": "timeseries",
       "title": "MySQL queries per second",
       "description": "Statements sent by clients.",
@@ -774,13 +1082,13 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 8,
+        "y": 17,
         "w": 12,
         "h": 8
       }
     },
     {
-      "id": 11,
+      "id": 16,
       "type": "timeseries",
       "title": "Kafka messages per second",
       "description": "Messages written per topic. Internal topics are left out.",
@@ -835,13 +1143,13 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 25,
         "w": 12,
         "h": 8
       }
     },
     {
-      "id": 12,
+      "id": 17,
       "type": "timeseries",
       "title": "Consumer lag by group",
       "description": "A line that keeps rising is a consumer that is stuck or too slow.",
@@ -896,7 +1204,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 16,
+        "y": 25,
         "w": 12,
         "h": 8
       }

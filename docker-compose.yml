@@ -273,6 +273,12 @@ services:
   # ============================================================================
   # Grafana Services - dashboards, metrics, logs, and an exporter per monitored service
   # ============================================================================
+  grafana-init-db:
+    extends:
+      file: 07_dashboards/grafana/docker-compose-grafana.dev.yml # base isn't runnable on its own
+      service: grafana-init-db
+    depends_on: *needs-postgres
+
   grafana:
     extends:
       file: 07_dashboards/grafana/docker-compose-grafana.dev.yml # base isn't runnable on its own

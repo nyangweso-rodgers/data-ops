@@ -2,7 +2,8 @@
 
     1. Loki is ready (its image has no tool for a container healthcheck)
     2. Prometheus reaches every target in config/prometheus/prometheus.yml
-    3. every panel query in config/grafana/dashboards/ returns data, asked through Grafana, so
+    3. Grafana loaded the alert rules and can evaluate them (not whether one is firing)
+    4. every panel query in config/grafana/dashboards/ returns data, asked through Grafana, so
        this also checks Grafana's login and its data sources
 
 A query that returns nothing fails the check: the metric was renamed, or its service is stopped.
@@ -78,6 +79,23 @@ def check_targets(url: str) -> list[str]:
     return problems
 
 
+def check_alert_rules(url: str, login: str) -> list[str]:
+    try:
+        groups = json.loads(fetch(f"{url}/api/prometheus/grafana/api/v1/rules", login))["data"]["groups"]
+    except RuntimeError as error:
+        return [f"alert rules: {error}"]
+    rules = [rule for group in groups for rule in group["rules"]]
+    if not rules:
+        return ["alert rules: none loaded"]
+    problems = []
+    for rule in rules:
+        if rule["health"] == "error":
+            problems.append(f"alert rule {rule['name']}: {rule.get('lastError', 'evaluation failed')}")
+        else:
+            print(f"ok    alert rule {rule['name']}: {rule['state']}")
+    return problems
+
+
 def check_dashboards(url: str, login: str) -> list[str]:
     problems = []
     for file in sorted(DASHBOARDS.glob("*.json")):
@@ -86,7 +104,7 @@ def check_dashboards(url: str, login: str) -> list[str]:
         variables = {v["name"]: v.get("allValue", v["query"]) for v in dashboard["templating"]["list"]}
         found = 0
         for panel in dashboard["panels"]:
-            for target in panel["targets"]:
+            for target in panel.get("targets", []):  # the alert list has none
                 expr = target["expr"]
                 for name, value in variables.items():
                     expr = expr.replace(f"${name}", value)
@@ -116,7 +134,12 @@ def main() -> None:
     args = parser.parse_args()
     login = ":".join(setting(f"GF_SECURITY_ADMIN_{part}", args.env_file) for part in ("USER", "PASSWORD"))
 
-    problems = check_loki(args.loki) + check_targets(args.prometheus) + check_dashboards(args.grafana, login)
+    problems = (
+        check_loki(args.loki)
+        + check_targets(args.prometheus)
+        + check_alert_rules(args.grafana, login)
+        + check_dashboards(args.grafana, login)
+    )
     for problem in problems:
         print(f"FAIL  {problem}")
     if problems:

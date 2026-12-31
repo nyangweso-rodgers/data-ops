@@ -3,8 +3,12 @@
 #
 # Prerequisites (compose refuses to start without the variables):
 #   - GF_SECURITY_ADMIN_USER, GF_SECURITY_ADMIN_PASSWORD: Grafana's admin login
+#   - GF_SECURITY_SECRET_KEY: encrypts the passwords Grafana stores. Its own value, not dev's:
+#     openssl rand -hex 32. Keep a copy, and don't change it later
 #   - GRAFANA_ROOT_URL: the public https:// address of Grafana (login cookies need HTTPS)
 #   - RDS_HOSTNAME, RDS_PORT, RDS_USERNAME, RDS_PASSWORD: the Postgres to monitor
+#   - GRAFANA_RDS_DB_NAME: the database on the same RDS for Grafana's own data, created if missing
+#   - RDS_PASSWORD must be URL-safe: it is part of Grafana's database address
 #   - MYSQL_EXPORTER_TARGET (host:port), MYSQL_EXPORTER_USER, MYSQL_EXPORTER_PASSWORD: the MySQL to monitor
 #   - The kafka stack running on the same network (kafka:29092)
 #
@@ -33,7 +37,25 @@ x-grafana-prod-exporter: &grafana-prod-exporter
         memory: 128M
   logging: *grafana-prod-logging
 
+# Grafana's own data, on RDS. grafana-init-db creates what is missing, and Grafana connects with
+# the same values.
+x-grafana-prod-db: &grafana-prod-db
+  GRAFANA_DB_HOST: ${RDS_HOSTNAME:?set in the env file}
+  GRAFANA_DB_PORT: ${RDS_PORT:?set in the env file}
+  GRAFANA_DB_NAME: ${GRAFANA_RDS_DB_NAME:?set in the env file}
+  GRAFANA_DB_SCHEMA: grafana
+  GRAFANA_DB_USER: ${RDS_USERNAME:?set in the env file}
+  GRAFANA_DB_PASSWORD: ${RDS_PASSWORD:?set in the env file}
+  GRAFANA_DB_SSLMODE: require
+
 services:
+  grafana-init-db:
+    extends:
+      file: docker-compose-grafana.base.yml
+      service: grafana-init-db
+    environment: *grafana-prod-db # merged key by key into base's environment
+    logging: *grafana-prod-logging
+
   grafana:
     extends:
       file: docker-compose-grafana.base.yml
@@ -41,6 +63,7 @@ services:
     environment:
       GF_SECURITY_ADMIN_USER: ${GF_SECURITY_ADMIN_USER:?set in the env file}
       GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD:?set in the env file}
+      <<: *grafana-prod-db
       GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:?set in the env file}
       GF_SECURITY_COOKIE_SECURE: "true" # requires HTTPS in front of Grafana
       GF_SECURITY_DISABLE_GRAVATAR: "true"

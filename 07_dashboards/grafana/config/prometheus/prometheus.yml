@@ -17,6 +17,17 @@ scrape_configs:
     static_configs:
       - targets: ["kafka-exporter:9308"]
 
+  # --- the machine and its containers, measured by Alloy (config/alloy/config.alloy) ---
+  - job_name: alloy-machine
+    metrics_path: /api/v0/component/prometheus.exporter.unix.machine/metrics
+    static_configs:
+      - targets: ["alloy:12345"]
+  - job_name: alloy-containers
+    metrics_path: /api/v0/component/prometheus.exporter.cadvisor.containers/metrics
+    track_timestamps_staleness: true # a stopped container disappears at once, not after 5 minutes
+    static_configs:
+      - targets: ["alloy:12345"]
+
   # --- this stack ---
   - job_name: prometheus
     static_configs:

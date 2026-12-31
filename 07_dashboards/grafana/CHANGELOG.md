@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.2.0] - 2026-12-31
+
+**Contributors:** Rodgers Nyangweso
+
+## Added
+
+- **Alert rules for a service that is down and a consumer that has fallen behind,** in `config/grafana/provisioning/alerting/rules.yml`. They show in Grafana and on the Overview dashboard; nothing is sent yet.
+- **`make grafana-check` checks the alert rules** load and can be evaluated.
+- **`grafana-init-db`** runs before Grafana in dev and prod (`scripts/init_db.sh`). It takes the database and schema names from the compose file and creates what is missing.
+- **`GF_SECURITY_SECRET_KEY`, required in the env file.** It encrypts the passwords Grafana stores, which used a publicly known default until now.
+
+- **Machine and container metrics,** measured by Alloy: disk, memory, CPU, restarts, health and out-of-memory kills. New Machine dashboard, and four tiles on Overview.
+- **Alert rules for a disk with less than 5% free and a container that keeps restarting.**
+
+## Changed
+
+- **Alloy can read every file on the machine** (read-only), to measure the disks. It already had full control of Docker.
+- **Grafana's own data is in Postgres** (schema `grafana` in `local_postgres`) instead of SQLite. Nothing was copied: the old file only held the admin user. It uses the existing Postgres login; prod also needs `GRAFANA_RDS_DB_NAME`.
+
 ## [1.1.0] - 2026-12-31
 
 **Contributors:** Rodgers Nyangweso

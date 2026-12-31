@@ -1,6 +1,6 @@
 # 07_dashboards/grafana/Makefile
 # Grafana stack commands (the root Makefile delegates its grafana-* targets here)
-# Stack = grafana, prometheus, loki, alloy, postgres-exporter, mysql-exporter, kafka-exporter
+# Stack = grafana (+ grafana-init-db, which runs first and exits), prometheus, loki, alloy, postgres-exporter, mysql-exporter, kafka-exporter
 
 # Docker Compose files - dev.yml and prod.yml each extend docker-compose-grafana.base.yml,
 # so each is used on its own (base alone isn't runnable)

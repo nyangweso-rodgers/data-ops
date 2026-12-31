@@ -1,0 +1,141 @@
+# 07_dashboards/grafana/config/grafana/provisioning/alerting/rules.yml
+# Alert rules, loaded when Grafana starts (docker restart grafana). Read-only in the UI.
+# Each rule: A = the query, C = the condition on it. Every series that meets C is its own alert.
+# Nothing is sent anywhere yet: see docs/architecture.md, "Alerts".
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: data-ops
+    folder: Data Ops
+    interval: 1m
+    rules:
+      - uid: data-ops-service-down
+        title: Service down
+        condition: C
+        for: 2m # a restart is shorter than this
+        noDataState: Alerting
+        execErrState: Alerting # Prometheus itself doesn't answer
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service }} is down"
+          description: >-
+            postgres, mysql, kafka: the service doesn't answer its exporter, or the exporter is
+            stopped. Others: Prometheus can't reach them. Start with: docker ps -a
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              range: false
+              # 1 = up, 0 = down. The first three are the status tiles of the Overview dashboard.
+              expr: >-
+                label_replace(max(pg_up) or vector(0), "service", "postgres", "", "")
+                or label_replace(max(mysql_up) or vector(0), "service", "mysql", "", "")
+                or label_replace((count(kafka_topic_partition_current_offset) > bool 0) or vector(0), "service", "kafka", "", "")
+                or max by (service) (label_replace(up{job!~"postgres|mysql|kafka"}, "service", "$1", "job", "(.*)"))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+
+      - uid: data-ops-consumer-lag
+        title: Consumer lag
+        condition: C
+        for: 10m
+        noDataState: OK # no lag metrics = Kafka is down, which is the rule above
+        execErrState: OK # same: the rule above reports it
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.consumergroup }} is behind on {{ $labels.topic }}"
+          description: >-
+            It hasn't caught up for 10 minutes: {{ $values.A.Value }} messages unread. The consumer is
+            stopped, stuck or too slow. See the Kafka dashboard, and its logs in the Logs dashboard.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              range: false
+              # The lowest lag of the last 2 minutes, so catching up between two checks counts
+              expr: min_over_time((sum by (consumergroup, topic) (kafka_consumergroup_lag))[2m:15s])
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: data-ops-disk-almost-full
+        title: Disk almost full
+        condition: C
+        for: 5m
+        noDataState: OK # no disk metrics = Alloy is down, which is the first rule
+        execErrState: OK # same
+        labels:
+          severity: warning
+        annotations:
+          summary: "Less than 5% free on {{ $labels.mountpoint }}"
+          description: >-
+            {{ printf "%.1f" $values.A.Value }}% of the disk is free. A database that can't write stops. On Docker Desktop
+            /mnt/host/c is the Windows C: drive. Docker's part: docker system df
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: 100 * node_filesystem_avail_bytes / node_filesystem_size_bytes
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [5] }
+
+      - uid: data-ops-container-restarting
+        title: Container keeps restarting
+        condition: C
+        for: 0s # the 15 minutes are in the query
+        noDataState: OK
+        execErrState: OK
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.name }} keeps restarting"
+          description: >-
+            {{ $values.A.Value }} restarts in the last 15 minutes. It probably crashes at startup: see its
+            last lines in the Logs dashboard, or docker logs {{ $labels.name }}
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: sum by (name) (changes(container_start_time_seconds{name!=""}[15m]))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [2] }
