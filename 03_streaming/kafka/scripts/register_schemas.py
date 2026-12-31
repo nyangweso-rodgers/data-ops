@@ -13,11 +13,14 @@ registered once per topic prefix (<database>_<format>) found above.
 A contract lists the columns to publish; other columns of the table are ignored. Connectors run
 with auto.register.schemas=false, so they only publish what is registered here. Register first,
 then apply the connectors (apply_connectors.py reads the columns from the same files). Re-running is safe: an
-unchanged contract keeps its id, a changed one becomes a new version, and the registry refuses
-a change that would break existing consumers.
+unchanged contract keeps its id and a changed one becomes a new version.
 
-Usage (normally via `make kafka-schemas-apply [SYSTEM=] [DATABASE=] [DRY_RUN=1]`):
-    python register_schemas.py --registry http://localhost:8081 [--system S] [--database DB] [--dry-run]
+A change that removes or retypes a field one of our sinks uses is refused (contract_check.py).
+--allow FIELD lets a change through once its destination is ready for it.
+
+Usage (normally via `make kafka-schemas-apply [SYSTEM=] [DATABASE=] [ALLOW=] [DRY_RUN=1]`):
+    uv run --no-project --with pyyaml python register_schemas.py --registry http://localhost:8081
+        [--system S] [--database DB] [--allow FIELD,FIELD] [--dry-run]
 """
 
 import argparse
@@ -26,6 +29,8 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from contract_check import fields_of, problems, users_of
 
 SCHEMAS = Path(__file__).resolve().parent.parent / "schemas"
 HEARTBEAT = SCHEMAS / "debezium" / "heartbeat"
@@ -44,6 +49,34 @@ def subject_for(path: Path) -> tuple[str, str]:
     if path.name != table + ext:
         raise ValueError(f"file must be named {table + ext!r}")
     return f"{database}_{fmt}.{schema}.{table}-value", schema_type
+
+
+def _get(registry: str, path: str):
+    """GET a registry path as JSON, None if it doesn't exist; raises ValueError if the registry can't answer"""
+    try:
+        with urllib.request.urlopen(f"{registry}{path}", timeout=30) as resp:
+            return json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise ValueError(f"HTTP {e.code} - {e.read().decode()}") from e
+    except urllib.error.URLError as e:
+        raise ValueError(f"can't reach {registry}: {e.reason}") from e
+
+
+def registered(registry: str, subject: str) -> list[dict[str, str]]:
+    """The fields of every version of a subject, newest first; empty when it has none"""
+    versions = _get(registry, f"/subjects/{subject}/versions") or []
+    schemas = [_get(registry, f"/subjects/{subject}/versions/{v}") for v in sorted(versions, reverse=True)]
+    return [fields_of(s.get("schemaType", "AVRO"), s["schema"]) for s in schemas if s]
+
+
+def check(registry: str | None, subject: str, schema_type: str, text: str, allowed: set[str]) -> None:
+    """Raise ValueError if a sink or consumer in config/ can't take this contract (registry None = dry run)"""
+    history = registered(registry, subject) if registry else []
+    found = problems(fields_of(schema_type, text), history, users_of(subject.removesuffix("-value")), allowed)
+    if found:
+        raise ValueError("not registered\n" + "\n".join(f"          - {f}" for f in found))
 
 
 def register(registry: str, subject: str, schema_type: str, text: str) -> dict:
@@ -68,9 +101,12 @@ def main() -> int:
     p.add_argument("--registry", required=True, metavar="URL")
     p.add_argument("--system", help="e.g. postgres, mysql")
     p.add_argument("--database")
-    p.add_argument("--dry-run", action="store_true", help="check files and names, don't call the registry")
+    p.add_argument("--dry-run", action="store_true", help="check files, names and removed fields, don't call the registry (retyped fields need it)")
+    p.add_argument("--allow", default="", metavar="FIELD,FIELD",
+                   help="fields whose change is accepted: their destinations are ready for it")
     args = p.parse_args()
 
+    allowed = {f.strip() for f in args.allow.split(",") if f.strip()}
     failures = found = 0
     contracts = []  # (path, subject, registry type)
     prefixes = set()  # (<database>_<format>, format)
@@ -99,6 +135,8 @@ def main() -> int:
             text = path.read_text(encoding="utf-8")
             if schema_type == "AVRO":
                 json.loads(text)
+            if not subject.startswith("__debezium-heartbeat."):
+                check(None if args.dry_run else args.registry, subject, schema_type, text, allowed)
             if args.dry_run:
                 print(f"  ok    {label} -> {subject} (dry run)")
             else:

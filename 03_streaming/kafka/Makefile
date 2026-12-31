@@ -40,8 +40,9 @@ help:
 	@echo "Other:"
 	@echo "  make build          - Rebuild images (no cache)"
 	@echo "  make dev-topics     - List topics"
-	@echo "  make schemas-apply [SYSTEM=postgres|...] [DATABASE=...] [DRY_RUN=1]"
+	@echo "  make schemas-apply [SYSTEM=postgres|...] [DATABASE=...] [ALLOW=field,...] [DRY_RUN=1]"
 	@echo "                      - Register the contracts in schemas/ in Schema Registry (before connectors-apply)"
+	@echo "                        Refuses to remove or retype a field a sink uses; ALLOW accepts it"
 	@echo "  make connectors-apply [CLUSTER=kafka-connect|debezium] [DIRECTION=source|sink|cdc]"
 	@echo "                        [SYSTEM=postgres|...] [DATABASE=...] [FORMAT=json|avro|protobuf] [DRY_RUN=1]"
 	@echo "                      - Create/update connectors from config/{kafka-connect,debezium}/<direction>/<system>/<database>/"
@@ -101,15 +102,16 @@ dev-topics:
 # Register schemas/<system>/<database>/<schema>/<table>/<format>/ contracts. Connectors with
 # auto.register.schemas=false only publish what is registered here, so run this first.
 schemas-apply:
-	@uv run --no-project python scripts/register_schemas.py \
+	@uv run --no-project --with pyyaml==6.0.5 python scripts/register_schemas.py \
 		--registry http://localhost:$(KAFKA_SCHEMA_REGISTRY_HOST_PORT) \
-		$(if $(SYSTEM),--system $(SYSTEM)) $(if $(DATABASE),--database $(DATABASE)) $(if $(DRY_RUN),--dry-run)
+		$(if $(SYSTEM),--system $(SYSTEM)) $(if $(DATABASE),--database $(DATABASE)) $(if $(ALLOW),--allow $(ALLOW)) $(if $(DRY_RUN),--dry-run)
 
 # PUT each config/{kafka-connect,debezium}/<direction>/<system>/<database>/<table>-<format>.json
 # to its Connect cluster (creates or updates - safe to re-run).
 # Filters: CLUSTER, DIRECTION, SYSTEM, DATABASE, FORMAT; DRY_RUN=1 only validates.
 connectors-apply:
-	@uv run --no-project python scripts/apply_connectors.py \
+	@uv run --no-project --with confluent-kafka==2.16.2 python scripts/apply_connectors.py \
+		--bootstrap localhost:$(KAFKA_HOST_PORT) \
 		--cluster kafka-connect=http://localhost:$(KAFKA_CONNECT_HOST_PORT) \
 		--cluster debezium=http://localhost:$(DEBEZIUM_CONNECT_HOST_PORT) \
 		$(if $(CLUSTER),--only $(CLUSTER)) $(if $(DIRECTION),--direction $(DIRECTION)) \

@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.2.0] - 2026-12-31
+
+**Contributors:** Rodgers Nyangweso
+
+## Added
+
+- **`make kafka-schemas-apply` refuses to remove or retype a published field that one of our sinks or consumers uses,** and names the files that use it. `ALLOW=<field>` accepts a change once its destination is ready.
+- **Every sink gets its own dead-letter topic,** `dlq.<connector name>`, from `config/kafka-connect/sink-defaults.json`. A sink's own file can override it.
+
+## Changed
+
+- **Dead-letter topics keep messages for 30 days** instead of 7 (`config/kafka/dead-letter-topics.json`). `make kafka-connectors-apply` creates the topic, or corrects an existing one.
+
 ## [2.1.0] - 2026-12-31
 
 **Contributors:** Rodgers Nyangweso

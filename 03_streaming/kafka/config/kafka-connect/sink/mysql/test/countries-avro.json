@@ -19,12 +19,6 @@
     "pk.fields": "uuid",
     "delete.enabled": "true",
 
-    "errors.tolerance": "all",
-    "errors.deadletterqueue.topic.name": "dlq.mysql-test-countries-sink-avro",
-    "errors.deadletterqueue.topic.replication.factor": "1",
-    "errors.deadletterqueue.context.headers.enable": "true",
-    "errors.log.enable": "true",
-
     "key.converter": "org.apache.kafka.connect.storage.StringConverter",
     "value.converter": "io.confluent.connect.avro.AvroConverter",
     "value.converter.schema.registry.url": "http://kafka-schema-registry:8081"

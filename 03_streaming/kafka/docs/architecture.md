@@ -96,7 +96,7 @@ Stores the Avro, Protobuf and JSON schemas of the messages, in Kafka itself. Pro
 
 - **Layout:** `schemas/<system>/<database>/<schema>/<table>/<format>/<table>.<avsc|proto>`, one format per topic. It describes the message value of topic `<database>_<format>.<schema>.<table>` (Debezium's `topic.prefix` is `<database>_<format>`), under the subject `<topic>-value`.
 - **The contract picks the columns.** `make kafka-connectors-apply` reads them from the contract and sends them as Debezium's `column.include.list`; don't set that in the connector file. Leave a column out and it isn't published; add one to the table and nothing changes. The primary key must be in the contract.
-- **What still stops a connector:** a contract column that is dropped, renamed, retyped or changes nullability. Connectors set `auto.register.schemas=false`, so Connect must find exactly the contract's schema. Schema Registry refuses some incompatible contract changes, such as a new type for a field, but it accepts removing a field that a consumer still uses.
+- **What still stops a connector:** a contract column that is dropped, renamed, retyped or changes nullability. Connectors set `auto.register.schemas=false`, so Connect must find exactly the contract's schema.
 - **Apply:** `make kafka-schemas-apply [SYSTEM=] [DATABASE=] [DRY_RUN=1]`, then `make kafka-connectors-apply ...`. Run both after every contract change.
 - **Order:** list columns in the table's column order. Protobuf numbers fields in that order, so a Protobuf contract can only grow with columns that come after its last one; Avro can take any column, in its place.
 - **Publishing another column:** existing rows get it in Kafka only when they next change.
@@ -108,6 +108,21 @@ Stores the Avro, Protobuf and JSON schemas of the messages, in Kafka itself. Pro
 | --------------------------------- | -------- | --------------------------------------- |
 | `local_postgres.public.countries` | Avro     | `local_postgres_avro.public.countries`  |
 | `local_postgres.public.quotes`    | Protobuf | `local_postgres_protobuf.public.quotes` |
+
+### Changing a published contract
+
+`make kafka-schemas-apply` refuses a change that would break one of our own sinks or consumers. Schema Registry doesn't: it accepts removing a field, or turning a whole number into a decimal. The check reads who uses each field from `config/kafka-connect/sink/` (`fields.whitelist`) and `config/consumer/` (`columns`).
+
+| Change to a field                 | Nobody uses it                            | A sink or consumer uses it                                                                                                     |
+| --------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Add                               | registered                                | registered                                                                                                                     |
+| Remove                            | registered                                | refused. Take it out of the sink and consumer files, apply those, then register                                                |
+| Change its type or nullability    | Schema Registry's own rules decide        | refused. Change the destination column first, then `make kafka-schemas-apply DATABASE=... ALLOW=<field>`                        |
+
+- **A sink without a `fields.whitelist` uses every field,** so removing any field needs `ALLOW` too.
+- **It reads the files, not what is running,** and only knows users in this repo.
+- **`DRY_RUN=1` finds removed fields only.** Finding a changed type needs the registry.
+- **Going back to an old type after an `ALLOW`** needs `ALLOW` on every later run too: the registry reuses the old version, so the other type stays the latest.
 
 ## 4. Kafka Connect: `confluentinc/cp-kafka-connect:8.4.1`
 
@@ -153,12 +168,14 @@ Applies to both Connect clusters, `kafka-connect` and `debezium`.
 
 ### Dead-letter topic
 
-The MySQL sink sets aside messages it can't use and carries on. They go to `dlq.mysql-test-countries-sink-avro`, each with headers that give the error and the original topic, partition and offset.
+Every sink sets aside messages it can't use and carries on. They go to its own topic, `dlq.<connector name>` (e.g. `dlq.mysql-test-countries-sink-avro`), each with headers that give the error and the original topic, partition and offset.
 
+- **Set once for all sinks** in `config/kafka-connect/sink-defaults.json`. `make kafka-connectors-apply` adds those settings to each sink; a setting in the sink's own file wins. Sources and Debezium have no dead-letter topic: Kafka Connect only offers it for sinks.
 - **What goes there:** messages that can't be decoded, and rows MySQL refuses (e.g. a value too long for its column), the latter after about 30 s of retries.
 - **What doesn't:** messages waiting during a MySQL outage. The task stops instead, and needs a restart: `curl -X POST "localhost:8083/connectors/<name>/restart?includeTasks=true&onlyFailed=true"`.
+- **Kept for 30 days,** set in `config/kafka/dead-letter-topics.json` and applied by `make kafka-connectors-apply`. On its own, Connect would create the topic with the broker's 7 days.
 - **Nothing replays them.** Read the topic in kafka-ui, fix the cause, then change the row in the source so it is published again.
-- **`errors.tolerance: all` needs the dead-letter topic with it.** On its own it drops messages without a trace.
+- **`errors.tolerance: all` needs the dead-letter topic with it.** On its own it drops messages without a trace, so the apply script refuses it.
 - **Check the task state, not only the connector's.** When a task has failed, the connector still says `RUNNING`.
 
 ## 5. Debezium: `quay.io/debezium/connect:3.7.1.Final`
@@ -286,7 +303,7 @@ On 2026-12-31, from the same topics into MySQL, on a separate test stack. Kafka 
 | Shows that something stopped                                | only in the *task* state; the connector still says `RUNNING`          | container turns `unhealthy`                   |
 
 - **Kafka Connect is good at running a pipeline and doesn't notice that the data's meaning changed.** Our consumer is the opposite.
-- **Schema Registry doesn't close that gap.** It accepted both changes in bold: it checks that messages can still be read, not that the destination stays right. Before removing or retyping a published field, check who uses it.
+- **Schema Registry doesn't close that gap.** It accepted both changes in bold: it checks that messages can still be read, not that the destination stays right. `make kafka-schemas-apply` now refuses such changes (see [Changing a published contract](#changing-a-published-contract)).
 - **Neither alerts by itself.**
 
 ### Speed
