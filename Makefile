@@ -49,7 +49,7 @@ export COMPOSE_ENV_FILES := .env,ports.env
 		metabase-provision metabase-provision-dry-run redash-provision redash-provision-dry-run \
 		prometheus-up prometheus-stop prometheus-down prometheus-logs \
 		loki-up loki-stop loki-down loki-logs \
-		postgres-db-exporter-up postgres-db-exporter-stop postgres-db-exporter-down postgres-db-exporter-logs \
+		postgres-exporter-up postgres-exporter-stop postgres-exporter-down postgres-exporter-logs \
         up down logs clean
 
 help:
@@ -296,10 +296,10 @@ help:
 	@echo "  make loki-stop              - Stop Loki"
 	@echo "  make loki-down              - Remove Loki"
 	@echo "  make loki-logs              - View Loki logs"
-	@echo "  make postgres-db-exporter-up   - Start Postgres exporter"
-	@echo "  make postgres-db-exporter-stop - Stop Postgres exporter"
-	@echo "  make postgres-db-exporter-down - Remove Postgres exporter"
-	@echo "  make postgres-db-exporter-logs - View Postgres exporter logs"
+	@echo "  make postgres-exporter-up   - Start Postgres exporter"
+	@echo "  make postgres-exporter-stop - Stop Postgres exporter"
+	@echo "  make postgres-exporter-down - Remove Postgres exporter"
+	@echo "  make postgres-exporter-logs - View Postgres exporter logs"
 	@echo ""
 	@echo "Python (uv):"
 	@echo "  make py-sync                - Create/update the root .venv (provisioning scripts + dev tools)"
@@ -510,7 +510,7 @@ open-webui-%:
 	@$(MAKE) -C $(OPEN_WEBUI_DIR) $*
 
 # postgres/mysql Makefiles use project "data-ops" (same as the root compose).
-# The explicit postgres-db-exporter-* targets above win over postgres-%.
+# The explicit postgres-exporter-* targets above win over postgres-%.
 postgres-%:
 	@$(MAKE) -C $(POSTGRES_DIR) $*
 
@@ -562,7 +562,7 @@ redash-provision-dry-run:
 prometheus-up:
 	@echo "🚀 Starting Prometheus..."
 	@docker-compose up -d prometheus
-	@echo "✓ Prometheus started at http://localhost:$${PROMETHEUS_PORT:-9090}"
+	@echo "✓ Prometheus started at http://localhost:$(PROMETHEUS_HOST_PORT)"
 
 prometheus-stop:
 	@docker-compose stop prometheus
@@ -591,18 +591,18 @@ loki-logs:
 	@docker-compose logs -f loki
 
 # ──────────────────────────────────────────────────────────────
-# Postgres DB Exporter Commands
+# Postgres Exporter Commands
 # ──────────────────────────────────────────────────────────────
-postgres-db-exporter-up:
-	@echo "🚀 Starting Postgres DB exporter..."
-	@docker-compose up -d postgres-db-exporter
-	@echo "✓ Postgres DB exporter started at http://localhost:9187"
+postgres-exporter-up:
+	@echo "🚀 Starting Postgres exporter..."
+	@docker-compose up -d postgres-exporter
+	@echo "✓ Postgres exporter started at http://localhost:$(POSTGRES_EXPORTER_HOST_PORT)"
 
-postgres-db-exporter-stop:
-	@docker-compose stop postgres-db-exporter
+postgres-exporter-stop:
+	@docker-compose stop postgres-exporter
 
-postgres-db-exporter-down:
-	@docker-compose rm -sf postgres-db-exporter
+postgres-exporter-down:
+	@docker-compose rm -sf postgres-exporter
 
-postgres-db-exporter-logs:
-	@docker-compose logs -f postgres-db-exporter
+postgres-exporter-logs:
+	@docker-compose logs -f postgres-exporter

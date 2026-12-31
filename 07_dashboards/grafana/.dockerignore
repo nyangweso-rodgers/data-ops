@@ -1,0 +1,4 @@
+# Every services/*/Dockerfile builds with this folder as the context
+**/.git
+**/*.md
+**/*.log

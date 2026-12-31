@@ -1,0 +1,12 @@
+# 07_dashboards/grafana/config/grafana/provisioning/dashboards/dashboards.yml
+# Loads config/grafana/dashboards/*.json and re-reads the files every 30 seconds.
+apiVersion: 1
+
+providers:
+  - name: data-ops
+    folder: Data Ops
+    type: file
+    updateIntervalSeconds: 30
+    allowUiUpdates: false # the files are the source: change a panel in the UI, export its JSON, save it here
+    options:
+      path: /etc/grafana/dashboards

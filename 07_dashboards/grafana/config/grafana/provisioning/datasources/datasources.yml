@@ -1,0 +1,19 @@
+# 07_dashboards/grafana/config/grafana/provisioning/datasources/datasources.yml
+# Loaded when Grafana starts. The dashboards refer to a data source by its uid: don't change one.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    url: http://prometheus:9090
+    access: proxy
+    isDefault: true
+    jsonData:
+      timeInterval: 15s # = scrape_interval in config/prometheus/prometheus.yml
+
+  - name: Loki
+    uid: loki
+    type: loki
+    url: http://loki:3100
+    access: proxy

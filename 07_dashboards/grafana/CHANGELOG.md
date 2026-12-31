@@ -1,0 +1,43 @@
+# Changelog
+
+## [1.1.0] - 2026-12-31
+
+**Contributors:** Rodgers Nyangweso
+
+## Added
+
+- **Container logs in Loki,** collected by Grafana Alloy (`alloy`, 1.23.0) from every container on the machine. Alloy mounts the Docker socket, which gives it full control of Docker.
+- **Logs dashboard:** search by container and text, log lines by level, and which containers log the most errors.
+
+## Changed
+
+- **Loki accepts up to 32 MB of logs per second** instead of 4, so Alloy can catch up on every container at once.
+- **`make grafana-check` handles dashboards with filters,** and panels where no result is a normal answer.
+
+## [1.0.0] - 2026-12-31
+
+**Contributors:** Rodgers Nyangweso
+
+A fresh setup, laid out like the Kafka stack. Nothing was carried over from the old one: it had no dashboards.
+
+## Added
+
+- **Monitoring of Postgres, MySQL and Kafka,** each through its own exporter: `postgres-exporter`, `mysql-exporter`, `kafka-exporter`.
+- **Four dashboards** in `config/grafana/dashboards/`: Overview (the home page), Postgres, MySQL and Kafka.
+- **`make grafana-check`** (`scripts/check_stack.py`): checks the scrape targets, Loki, and that every dashboard query returns data.
+
+## Changed
+
+- **Grafana 12.0.2 -> 13.0, Loki 2.9.14 -> 3.6.24.** Prometheus (3.17.0) and the exporters are pinned instead of `latest`.
+- **Every service is built from `services/<service>/Dockerfile`,** with this folder as the build context.
+- **All configuration is under `config/`,** including the Prometheus and Loki files that were in `monitoring-and-observability/` (removed). The stack no longer depends on files outside its folder.
+- **`docker-compose-grafana.dev.yml` and `docker-compose-grafana.prod.yml` each extend the base file** and are used on their own. The root `docker-compose.yml` extends dev.
+- **`postgres-db-exporter` is renamed `postgres-exporter`,** also in the root `make` targets.
+- **Metrics are scraped every 15 seconds** instead of once an hour.
+- **New volumes:** `grafana-data`, `prometheus-data` and `loki-data` replace `grafana-vol`, `prometheus-vol` and `loki-vol`.
+- **Prod publishes only Grafana to other machines.** Prometheus and Loki are on `127.0.0.1`; the exporters aren't published.
+
+## Removed
+
+- **The Infinity and ClickHouse plugins.** No data source used them.
+- **The empty ClickHouse, GitHub, Jira and Postgres data source files.**

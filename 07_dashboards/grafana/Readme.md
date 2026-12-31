@@ -35,10 +35,20 @@
 
 ## Docker
 
-- **Commands**
+How this stack is built: [docs/architecture.md](docs/architecture.md).
+
+- **Commands** (from the repo root)
+  - Start the stack, then open http://localhost:3006 (login: `GF_SECURITY_ADMIN_*` in `.env`)
+    ```sh
+      make grafana-dev-up-build
+    ```
+  - Check that every service is scraped and every dashboard has data
+    ```sh
+      make grafana-check
+    ```
   - Check Plugin Installation
     ```sh
-      docker exec -it sunculture-grafana grafana cli plugins ls
+      docker exec -it grafana grafana cli plugins ls
     ```
 
 # Plugins
@@ -65,7 +75,7 @@
 - **Plugin**: `grafana-cloudwatch-datasource`
 - **Maintained by**: Grafana Labs
 - **Purpose**: Connects to AWS CloudWatch to retrieve metrics, logs, and traces from AWS services.
-- **Note**: This plugin is included by default in `Grafana 12.0.2`, so no additional installation is needed unless it’s been removed from your custom image.
+- **Note**: This plugin is included by default in Grafana, so no additional installation is needed unless it’s been removed from your custom image.
 - **Configuration**: Requires AWS credentials (access key/secret or IAM role) and region settings.
 
 ## 3. Google Analytics

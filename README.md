@@ -21,7 +21,7 @@ This monorepo is my personal open-source project and working lab. I use it to te
 | **Orchestration & data movement** | Apache Airflow, Dagster, Prefect, n8n, Apache NiFi, Airbyte | Temporal, Maestro, PeerDB |
 | **Transformation & compute** | dbt (run from Airflow) | Spark |
 | **BI & dashboards** | Superset, Metabase, Redash, Grafana, Taipy, Svelte + FastAPI live dashboard | Streamlit |
-| **Monitoring** | Prometheus, Loki, Grafana, Postgres exporter | — |
+| **Monitoring** | Prometheus, Loki, Grafana Alloy, Grafana, exporters for Postgres, MySQL and Kafka | — |
 | **Metadata & catalog** | OpenMetadata, Amundsen | — |
 | **ML / AI** | MLflow, OCR pipeline, diabetes-prediction API, Open WebUI + Ollama (local LLMs) | MCP servers |
 | **Apps & APIs** | Express.js APIs (Postgres, MongoDB), Flask API, Next.js web portal & survey app | — |
@@ -140,7 +140,6 @@ Each stack can run on its own; start the databases a stack depends on first (not
 ai/                      Open WebUI + Ollama
 metadata/                OpenMetadata, Amundsen
 ml-models/               MLflow, OCR pipeline, prediction APIs
-monitoring-and-observability/   Prometheus and Loki configuration
 workflows/               Orchestration & data movement: Airflow, Dagster, Prefect, n8n, NiFi, Airbyte (+ PeerDB, Temporal notes)
 10_documentation/        Docusaurus site
 docs/                    Architecture notes and the TODO backlog

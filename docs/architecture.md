@@ -51,7 +51,7 @@ Host ports live only in [`ports.env`](../ports.env); `make ports` lists them wit
 | superset | `07_dashboards/superset` | superset | `superset-volume` + DB | postgres, redis (db 1) | RDS | ✓ |
 | redash | `07_dashboards/redash` | server, scheduler, worker | DB | postgres, redis (db 2) | RDS | ✓ |
 | metabase | `07_dashboards/metabase` | metabase 0.61 | DB | postgres | RDS | ✓ |
-| grafana | `07_dashboards/grafana` | grafana, prometheus, loki, postgres-db-exporter | `grafana-vol`, `prometheus-vol`, `loki-vol` | postgres (exporter) | self-hosted, exporter → RDS | ✓ |
+| grafana | `07_dashboards/grafana` ([architecture](../07_dashboards/grafana/docs/architecture.md)) | grafana 13.0, prometheus, loki, alloy, postgres-exporter, mysql-exporter, kafka-exporter | `grafana-data`, `prometheus-data`, `loki-data`, `alloy-data` | postgres, mysql, kafka (exporters) | self-hosted, Postgres exporter → RDS | ✓ |
 | amundsen | `metadata/amundsen` | frontend, search, metadata | – | neo4j, elasticsearch | self-hosted | ✓ |
 | open-metadata | `metadata/open-metadata` | migrate job, server 1.6.7 | DB | mysql, elasticsearch | self-hosted | ✓ |
 | ml-flow | `ml-models/ml-flow` | mlflow server | `./data` (sqlite + artifacts) | – | RDS + S3 | ✓ |
@@ -79,15 +79,14 @@ IDs are referenced from comments in the compose files. Stacks with their own arc
 - **X3** Ports published in base can't be removed in prod overrides on older compose. Restrict at the firewall / security group, or require compose ≥ 2.24 and use `ports: !reset []`.
 - **X4** `.env` has `REDIS_HOST=localhost` (for host-side scripts). Containers must keep using `redis`; consider a separate `REDIS_CONTAINER_HOST`.
 - **X5** Superset, Redash and Prefect use the shared redis container in prod. Move to a managed redis (ElastiCache).
-- **X6** Pin unpinned images: `prom/prometheus`, `prometheuscommunity/postgres-exporter`, `spoonest/clickhouse-tabix-web-client`, `ghcr.io/open-webui/open-webui:main`.
+- **X6** Pin unpinned images: `spoonest/clickhouse-tabix-web-client`, `ghcr.io/open-webui/open-webui:main`.
 - **X7** Convert taipy, customers-api and the ML model services (their host ports are already in `ports.env`). Two of them don't validate standalone: customers-api `depends_on` an undefined `postgres`, and ocr-pipeline's `env_file: ../.env` resolves to `ml-models/.env`, which doesn't exist.
 - **X8** Rename dagster's `dagster-local-*` targets to `dagster-dev-*`.
 - **X12** Host-side scripts still hardcode host ports: `ml-models/ml-flow/app/test.py` (5005), `metadata/amundsen/test/test_search_service.py` (5003), `ml-models/01_diabetes_predictor/test/test.py` (8000), `07_dashboards/svelte-fastapi-dashboard/frontend` (8000, a non-Docker service). Read them from the environment / `ports.env` instead.
 - **X13** Remove the old publish-port vars from `.env` (now superseded by `ports.env`): `APACHE_SUPERSET_PORT`, `REDASH_PORT`, `WEBUI_PORT`, `PROMETHEUS_PORT`, `LOKI_PORT`, `LOCAL_KAFKA_UI_PORT`, `APACHE_AIRFLOW_PORT`. Keep client connection ports (`PG_DB_PORT`, `REDIS_PORT`, `ELASTICSEARCH_PORT`, ...).
 - **X10** First build + `dev-up` of every converted stack except postgres/mysql (so far only `docker-compose config` has been validated). Next up: the uv-based images in this order - dagster, prefect, ml-flow (no apt step, so they don't depend on the Debian mirror), then airflow (still needs apt for `mysqlclient`). Smoke-test each: `dagster --version`; a real Prefect flow run (checks the pydantic 2.14 upgrade from the lock); `mlflow --version` + `import psycopg2, boto3`; `airflow version` + `dbt --version` + `import dataflow`.
-- **X15** Grafana is the only stack that isn't self-contained: it mounts `../../monitoring-and-observability/{02-prometheus,03-loki}` configs. Move them into `07_dashboards/grafana/` so the stack can be extracted like the others (see README "Take any service and deploy it on its own").
 - **X14** `python:3.10-slim` (dagster, ml-flow) is flagged with high-severity CVEs. Move to a newer Python slim image once DG1 is resolved; ml-flow can move now.
-- **X11** Add the prod env vars that are still missing from `.env`: `RDS_HOSTNAME`, `RDS_PORT`, `RDS_USERNAME`, `RDS_PASSWORD`, `KAFKA_ADVERTISED_HOST`, `PG_SOURCE_USER`, `PG_SOURCE_PASSWORD`, `PREFECT_RDS_DB_URL`, `PREFECT_PUBLIC_URL`, `GRAFANA_ROOT_URL`, `NIFI_SINGLE_USER_USERNAME`, `NIFI_SINGLE_USER_PASSWORD`, `MLFLOW_ARTIFACTS_S3_URI`. `WEBHOOK_URL`, `N8N_ENCRYPTION_KEY`, `MB_SITE_URL`, `WEBUI_SECRET_KEY` and the DB passwords exist, but with dev values.
+- **X11** Add the prod env vars that are still missing from `.env`: `RDS_HOSTNAME`, `RDS_PORT`, `RDS_USERNAME`, `RDS_PASSWORD`, `KAFKA_ADVERTISED_HOST`, `PG_SOURCE_USER`, `PG_SOURCE_PASSWORD`, `PREFECT_RDS_DB_URL`, `PREFECT_PUBLIC_URL`, `GRAFANA_ROOT_URL`, `MYSQL_EXPORTER_TARGET`, `MYSQL_EXPORTER_USER`, `MYSQL_EXPORTER_PASSWORD`, `NIFI_SINGLE_USER_USERNAME`, `NIFI_SINGLE_USER_PASSWORD`, `MLFLOW_ARTIFACTS_S3_URI`. `WEBHOOK_URL`, `N8N_ENCRYPTION_KEY`, `MB_SITE_URL`, `WEBUI_SECRET_KEY` and the DB passwords exist, but with dev values.
 
 ### Databases
 
@@ -143,12 +142,7 @@ Postgres has none beyond the cross-cutting X3.
 - **M1** Verify `MB_DB_CONNECTION_URI` + separate `MB_DB_USER`/`MB_DB_PASS` works on v0.61 against RDS.
 
 **grafana**
-- **G1** `prometheus.yml` scrapes `apache-kafka:9999`. The container is `kafka`, and JMX isn't exposed.
-- **G2** `scrape_interval: 3600s`. Lower it unless hourly is intentional.
-- **G3** Verify the `wget` healthcheck works in `grafana/grafana:12.0.2`.
-- **G4** Optional: move Grafana's own DB from sqlite to RDS (block commented in the prod file).
-- **G5** `provisioning/datasources/pg-datasource.yml` is empty. Fill in or delete.
-- **G6** The Dockerfile only installs 2 plugins + copies provisioning. On 12.0.2 the compose-only alternatives don't fit (`GF_PLUGINS_PREINSTALL_SYNC` installs nothing, `GF_PLUGINS_PREINSTALL` is async, `GF_INSTALL_PLUGINS` is deprecated). When upgrading Grafana, retest `GF_PLUGINS_PREINSTALL_SYNC`; if it works, drop the Dockerfile and mount `provisioning/` (`:ro` in prod). Note: plugins baked into the image only reach `grafana-vol` when the volume is first created.
+- Tracked in [its architecture doc](../07_dashboards/grafana/docs/architecture.md#open-items) (`G*`).
 
 ### Metadata
 

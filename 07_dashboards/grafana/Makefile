@@ -1,11 +1,11 @@
 # 07_dashboards/grafana/Makefile
 # Grafana stack commands (the root Makefile delegates its grafana-* targets here)
-# Stack = grafana + prometheus + loki + postgres-db-exporter
+# Stack = grafana, prometheus, loki, alloy, postgres-exporter, mysql-exporter, kafka-exporter
 
-# Docker Compose file combinations
-COMPOSE_BASE := docker-compose-grafana.base.yml
-COMPOSE_DEV := -f $(COMPOSE_BASE) -f docker-compose-grafana.dev.yml
-COMPOSE_PROD := -f $(COMPOSE_BASE) -f docker-compose-grafana.prod.yml
+# Docker Compose files - dev.yml and prod.yml each extend docker-compose-grafana.base.yml,
+# so each is used on its own (base alone isn't runnable)
+COMPOSE_DEV := -f docker-compose-grafana.dev.yml
+COMPOSE_PROD := -f docker-compose-grafana.prod.yml
 
 # Docker Compose command with root .env file
 # Use relative path to avoid Windows path issues
@@ -19,7 +19,7 @@ include ../../ports.env
 GRAFANA_URL := http://localhost:$(GRAFANA_HOST_PORT)
 
 .PHONY: help dev-up-build dev-up dev-stop dev-down dev-logs dev-restart \
-        prod-up prod-down prod-logs build
+        prod-up prod-down prod-logs build check
 
 # Default target
 help:
@@ -39,7 +39,8 @@ help:
 	@echo "  make prod-logs      - Follow production logs"
 	@echo ""
 	@echo "Other:"
-	@echo "  make build          - Rebuild the Grafana image (no cache)"
+	@echo "  make build          - Rebuild the images (no cache)"
+	@echo "  make check          - Check targets, data sources and every dashboard query"
 
 # ──────────────────────────────────────────────────────────────
 # Development
@@ -68,7 +69,6 @@ dev-restart: dev-down dev-up
 # ──────────────────────────────────────────────────────────────
 # Production
 # ──────────────────────────────────────────────────────────────
-# --build so the image always carries the current provisioning/
 prod-up:
 	@echo "Starting production Grafana stack..."
 	@$(DOCKER_COMPOSE) $(COMPOSE_PROD) up -d --build
@@ -84,6 +84,17 @@ prod-logs:
 # Build
 # ──────────────────────────────────────────────────────────────
 build:
-	@echo "Rebuilding Grafana image..."
-	@$(DOCKER_COMPOSE) -f $(COMPOSE_BASE) build --no-cache grafana
+	@echo "Rebuilding Grafana stack images..."
+	@$(DOCKER_COMPOSE) $(COMPOSE_DEV) build --no-cache
 	@echo "✓ Build complete"
+
+# ──────────────────────────────────────────────────────────────
+# Extras
+# ──────────────────────────────────────────────────────────────
+# Read-only. Run it a minute or more after dev-up: rates need a few scrapes.
+check:
+	@uv run --no-project python scripts/check_stack.py \
+		--grafana $(GRAFANA_URL) \
+		--prometheus http://localhost:$(PROMETHEUS_HOST_PORT) \
+		--loki http://localhost:$(LOKI_HOST_PORT) \
+		--env-file ../../.env

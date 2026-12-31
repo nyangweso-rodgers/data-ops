@@ -1,4 +1,4 @@
-# Each service extends its stack's *.base.yml (Airflow and Kafka: *.dev.yml). Dependencies on services that live
+# Each service extends its stack's *.base.yml (Airflow, Kafka and Grafana: *.dev.yml). Dependencies on services that live
 # in another stack's compose file (postgres, redis, neo4j, elasticsearch) are
 # declared here, since a base file can't depend_on a service it doesn't define.
 
@@ -271,12 +271,49 @@ services:
         condition: service_healthy
 
   # ============================================================================
-  # Grafana Services
+  # Grafana Services - dashboards, metrics, logs, and an exporter per monitored service
   # ============================================================================
   grafana:
     extends:
-      file: 07_dashboards/grafana/docker-compose-grafana.base.yml
+      file: 07_dashboards/grafana/docker-compose-grafana.dev.yml # base isn't runnable on its own
       service: grafana
+
+  prometheus:
+    extends:
+      file: 07_dashboards/grafana/docker-compose-grafana.dev.yml # base isn't runnable on its own
+      service: prometheus
+
+  loki:
+    extends:
+      file: 07_dashboards/grafana/docker-compose-grafana.dev.yml # base isn't runnable on its own
+      service: loki
+
+  alloy:
+    extends:
+      file: 07_dashboards/grafana/docker-compose-grafana.dev.yml # base isn't runnable on its own
+      service: alloy
+
+  postgres-exporter:
+    extends:
+      file: 07_dashboards/grafana/docker-compose-grafana.dev.yml # base isn't runnable on its own
+      service: postgres-exporter
+    depends_on: *needs-postgres
+
+  mysql-exporter:
+    extends:
+      file: 07_dashboards/grafana/docker-compose-grafana.dev.yml # base isn't runnable on its own
+      service: mysql-exporter
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  kafka-exporter:
+    extends:
+      file: 07_dashboards/grafana/docker-compose-grafana.dev.yml # base isn't runnable on its own
+      service: kafka-exporter
+    depends_on:
+      kafka:
+        condition: service_healthy
 
   # ============================================================================
   # Taipy Services
@@ -285,26 +322,6 @@ services:
     extends:
       file: 07_dashboards/taipy/sales-dashboard/docker-compose.taipy.yml
       service: taipy
-
-  # ============================================================================
-  # Prometheius Services
-  # ============================================================================
-  prometheus:
-    extends:
-      file: 07_dashboards/grafana/docker-compose-grafana.base.yml
-      service: prometheus
-
-  # ============================================================================
-  # Loki Services
-  # ============================================================================
-  loki:
-    extends:
-      file: 07_dashboards/grafana/docker-compose-grafana.base.yml
-      service: loki
-  postgres-db-exporter:
-    extends:
-      file: 07_dashboards/grafana/docker-compose-grafana.base.yml
-      service: postgres-db-exporter
 
   # ============================================================================
   # Docusaurus Services
@@ -398,14 +415,17 @@ volumes:
     external: true
 
   # Grafana Volumes
-  grafana-vol:
-    external: true
+  grafana-data:
+    name: grafana-data
 
-  prometheus-vol:
-    external: true
+  prometheus-data:
+    name: prometheus-data
 
-  loki-vol:
-    external: true
+  loki-data:
+    name: loki-data
+
+  alloy-data:
+    name: alloy-data
 
   # AI Volumes
   ollama-data:

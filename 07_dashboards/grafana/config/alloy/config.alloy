@@ -1,0 +1,54 @@
+// 07_dashboards/grafana/config/alloy/config.alloy
+// Reads the logs of every running container on this machine and sends them to Loki.
+// After a change: docker restart alloy. See the pipeline at work: Alloy's own UI (ALLOY_HOST_PORT).
+
+// Which containers exist. New ones are picked up within refresh_interval.
+discovery.docker "containers" {
+	host             = "unix:///var/run/docker.sock"
+	refresh_interval = "10s"
+}
+
+// The labels to search by in Loki. Keep them few: each combination is a separate stream.
+discovery.relabel "containers" {
+	targets = discovery.docker.containers.targets
+
+	rule { // Docker writes the name as /kafka
+		source_labels = ["__meta_docker_container_name"]
+		regex         = "/(.*)"
+		target_label  = "container"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+		target_label  = "project"
+	}
+
+	rule { // stdout or stderr
+		source_labels = ["__meta_docker_container_log_stream"]
+		target_label  = "stream"
+	}
+}
+
+// Remembers where it stopped in each container's log (alloy-data volume)
+loki.source.docker "containers" {
+	host          = "unix:///var/run/docker.sock"
+	targets       = discovery.docker.containers.targets
+	relabel_rules = discovery.relabel.containers.rules
+	forward_to    = [loki.process.drop_old.receiver]
+}
+
+// On its first start Alloy reads each container's whole log, and Loki refuses old lines.
+// Same age as retention_period in config/loki/loki.yml.
+loki.process "drop_old" {
+	stage.drop {
+		older_than          = "168h"
+		drop_counter_reason = "too_old"
+	}
+	forward_to = [loki.write.loki.receiver]
+}
+
+loki.write "loki" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}
