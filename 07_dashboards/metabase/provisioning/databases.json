@@ -8,8 +8,8 @@
         "host": "postgres",
         "port": 5432,
         "dbname": "users",
-        "user": "${LOCAL_USERS_PG_DB_USER}",
-        "password": "${LOCAL_USERS_PG_DB_PASSWORD}",
+        "user": "${LOCAL_POSTGRES_DB_USER}",
+        "password": "${LOCAL_POSTGRES_DB_PASSWORD}",
         "ssl": false
       }
     },
@@ -20,7 +20,7 @@
         "host": "mysql",
         "port": 3306,
         "dbname": "test",
-        "user": "${LOCAL_MYSQL_DB_USER}",
+        "user": "${LOCAL_MYSQL_DB_USERNAME}",
         "password": "${LOCAL_MYSQL_DB_PASSWORD}"
       }
     },

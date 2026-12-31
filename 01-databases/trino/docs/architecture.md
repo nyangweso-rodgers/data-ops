@@ -17,7 +17,7 @@ One Trino 477 node (coordinator only, no workers) that queries the other databas
 - **Stateless query engine.** Data stays in the source databases. Removing the container loses nothing except the contents of `memory` catalogs.
 - **Only the catalog directory is mounted.** The image's own `config.properties` / `jvm.config` stay intact. To tune memory or add workers, mount `./etc` → `/etc/trino` instead (commented out in base).
 - **Dynamic catalog management** (`CATALOG_MANAGEMENT=dynamic`). `CREATE CATALOG` / `DROP CATALOG` take effect without a restart and are written to `etc/catalog/<name>.properties`, so they persist across restarts. Files placed there by hand load on the next restart.
-- **Secrets via `${ENV:VAR}`.** The container loads `.env`, so catalog properties can reference `${ENV:LOCAL_USERS_PG_DB_PASSWORD}` instead of storing passwords.
+- **Secrets via `${ENV:VAR}`.** The container loads `.env`, so catalog properties can reference `${ENV:LOCAL_POSTGRES_DB_PASSWORD}` instead of storing passwords.
 - **Cross-stack dependency only in the root compose.** A standalone `make trino-dev-up` doesn't wait for Postgres (root TODO X2).
 
 ## Dev vs prod

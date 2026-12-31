@@ -5,8 +5,8 @@
 # self-hosted Postgres in production (e.g. a single-VM deployment).
 #
 # Prerequisites:
-#   - LOCAL_USERS_PG_DB_PASSWORD set - compose refuses to start without it
-#     (only applied when the data volume is first initialised)
+#   - LOCAL_POSTGRES_DB_USER and LOCAL_POSTGRES_DB_PASSWORD set - compose refuses to start without them
+#     (the password is only applied when the data volume is first initialised)
 #   - 5432 is published by base.yml - restrict it at the firewall / security group
 #
 # Usage:
@@ -16,7 +16,7 @@
 services:
   postgres:
     environment:
-      POSTGRES_PASSWORD: ${LOCAL_USERS_PG_DB_PASSWORD:?}
+      POSTGRES_PASSWORD: ${LOCAL_POSTGRES_DB_PASSWORD:?set in .env}
     volumes:
       # Init scripts read-only in production; data stays writable
       - ./init-scripts:/docker-entrypoint-initdb.d/:ro

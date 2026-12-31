@@ -37,7 +37,7 @@ from dagster_pipeline.alerts.alert_manager import AlertManager
 local_mysql = MySQLResource(
     host=EnvVar("LOCAL_MYSQL_DB_HOST"),
     port=3306,
-    user=EnvVar("LOCAL_MYSQL_DB_USER"),
+    user=EnvVar("LOCAL_MYSQL_DB_USERNAME"),
     password=EnvVar("LOCAL_MYSQL_DB_PASSWORD"),
     database=EnvVar("LOCAL_MYSQL_DB_NAME"),
     read_timeout=300,  # 5 min standard

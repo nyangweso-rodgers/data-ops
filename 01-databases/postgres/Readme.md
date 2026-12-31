@@ -10,7 +10,7 @@ All commands run from the repo root.
 | --- | --- |
 | Host | `localhost:5432` (`POSTGRES_HOST_PORT` in `ports.env`) |
 | In-network | `postgres:5432` on `data-ops-network` |
-| Superuser | `postgres` / `LOCAL_USERS_PG_DB_PASSWORD` from `.env` |
+| Superuser | `postgres` / `LOCAL_POSTGRES_DB_PASSWORD` from `.env` |
 | Data | external volume `postgres-data` |
 
 First time on a new machine:

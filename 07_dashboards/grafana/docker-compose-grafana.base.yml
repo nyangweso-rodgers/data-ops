@@ -78,7 +78,7 @@ services:
     environment:
       # Target DB is overridden in prod.yml.
       # Note: Can't use depends_on across compose files - postgres lives in 01-databases/
-      DATA_SOURCE_NAME: "postgresql://${LOCAL_PG_DB_USER}:${LOCAL_PG_DB_PASSWORD}@${LOCAL_PG_DB_HOST:-postgres}:${LOCAL_PG_DB_PORT:-5432}/postgres?sslmode=disable"
+      DATA_SOURCE_NAME: "postgresql://${LOCAL_POSTGRES_DB_USER}:${LOCAL_POSTGRES_DB_PASSWORD}@${LOCAL_POSTGRES_DB_HOST:-postgres}:${POSTGRES_DB_PORT:-5432}/postgres?sslmode=disable"
     networks:
       - data-ops-network
 

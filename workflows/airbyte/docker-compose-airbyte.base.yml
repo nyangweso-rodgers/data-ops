@@ -25,10 +25,10 @@ services:
     environment:
       DB: postgresql
       POSTGRES_DB: ${POSTGRES_USERS_DB}
-      POSTGRES_USER: ${LOCAL_PG_DB_USER}
-      POSTGRES_PWD: ${LOCAL_PG_DB_PASSWORD}
-      POSTGRES_SEEDS: ${LOCAL_PG_DB_HOST:-postgres}
-      DB_HOST: ${LOCAL_PG_DB_HOST:-postgres}
+      POSTGRES_USER: ${LOCAL_POSTGRES_DB_USER}
+      POSTGRES_PWD: ${LOCAL_POSTGRES_DB_PASSWORD}
+      POSTGRES_SEEDS: ${LOCAL_POSTGRES_DB_HOST:-postgres}
+      DB_HOST: ${LOCAL_POSTGRES_DB_HOST:-postgres}
       POSTGRES_PORT: 5432 # Ensure this is explicitly set to PostgreSQL's default port
       TEMPORAL_CLI_ADDRESS: "airbyte-temporal:7233"
     networks:
@@ -47,9 +47,9 @@ services:
       - "${AIRBYTE_SERVER_HOST_PORT:?see ports.env}:8002"
     environment:
       #DATABASE_URL: ${POSTGRES_USERS_DATABASE_URL}
-      DATABASE_URL: jdbc:postgresql://${LOCAL_PG_DB_HOST:-postgres}:5432/users
-      DATABASE_USER: ${LOCAL_PG_DB_USER}
-      DATABASE_PASSWORD: ${LOCAL_PG_DB_PASSWORD}
+      DATABASE_URL: jdbc:postgresql://${LOCAL_POSTGRES_DB_HOST:-postgres}:5432/users
+      DATABASE_USER: ${LOCAL_POSTGRES_DB_USER}
+      DATABASE_PASSWORD: ${LOCAL_POSTGRES_DB_PASSWORD}
       TEMPORAL_CLI_ADDRESS: "airbyte-temporal:7233"
       WORKSPACE_ROOT: /workspace
       TEMPORAL_HOST: airbyte-temporal
@@ -82,9 +82,9 @@ services:
       - airbyte-server
     environment:
       #CONFIG_DATABASE_URL: ${POSTGRES_USERS_DATABASE_URL}
-      DATABASE_URL: jdbc:postgresql://${LOCAL_PG_DB_HOST:-postgres}:5432/users
-      CONFIG_DATABASE_USER: ${POSTGRES_USER}
-      CONFIG_DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      DATABASE_URL: jdbc:postgresql://${LOCAL_POSTGRES_DB_HOST:-postgres}:5432/users
+      CONFIG_DATABASE_USER: ${LOCAL_POSTGRES_DB_USER}
+      CONFIG_DATABASE_PASSWORD: ${LOCAL_POSTGRES_DB_PASSWORD}
       STORAGE_TYPE: local
       # STORAGE_TYPE: "gcs"  # or "s3" # if you're using Google Cloud Storage (GCS) or Amazon S3, set:
       WORKSPACE_ROOT: /workspace

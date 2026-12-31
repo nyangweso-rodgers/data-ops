@@ -2,7 +2,7 @@
 # Development override
 #
 # Prerequisites:
-#   - Postgres ($LOCAL_PG_DB_HOST, default "postgres") running, for postgres-db-exporter
+#   - Postgres ($LOCAL_POSTGRES_DB_HOST, default "postgres") running, for postgres-db-exporter
 #   - Network must exist: docker network create data-ops-network
 #
 # Usage:

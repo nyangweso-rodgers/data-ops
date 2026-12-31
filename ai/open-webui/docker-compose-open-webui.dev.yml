@@ -2,7 +2,7 @@
 # Development override
 #
 # Prerequisites:
-#   - Postgres (PG_OPEN_WEBUI_HOST, default "postgres") running with the webui DB created
+#   - Postgres (LOCAL_POSTGRES_OPEN_WEBUI_HOST, default "postgres") running with the webui DB created
 #   - Network must exist: docker network create data-ops-network
 #   - Pull a model once Ollama is up: make open-webui-dev-pull-model MODEL=llama3.2
 #

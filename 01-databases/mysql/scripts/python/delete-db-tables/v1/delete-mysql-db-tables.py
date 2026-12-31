@@ -13,7 +13,7 @@ load_dotenv()
 DB_CONFIGS = {
     "host": "localhost",
     "port": 3306,
-    "user": os.getenv("LOCAL_MYSQL_DB_USER"),
+    "user": os.getenv("LOCAL_MYSQL_DB_USERNAME"),
     "password": os.getenv("LOCAL_MYSQL_DB_PASSWORD", ""),
     "database": os.getenv("LOCAL_MYSQL_DB_NAME"),
 }

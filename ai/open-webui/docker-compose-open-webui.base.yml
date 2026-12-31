@@ -1,7 +1,7 @@
 # ai/open-webui/docker-compose-open-webui.base.yml
 # Base Open WebUI + Ollama configuration - shared across all environments
 #
-# Open WebUI keeps its app DB in the shared postgres (PG_OPEN_WEBUI_*); uploads,
+# Open WebUI keeps its app DB in the shared postgres (LOCAL_POSTGRES_OPEN_WEBUI_*); uploads,
 # cache and the vector DB live in ./data.
 #
 # This file also works on its own (the root docker-compose.yml extends it and
@@ -57,7 +57,7 @@ services:
       DEFAULT_USER_ROLE: ${DEFAULT_USER_ROLE:-user}
       ENABLE_SIGNUP: ${ENABLE_SIGNUP:-true}
       # PostgreSQL connection to an existing DB (prod.yml points this at RDS)
-      DATABASE_URL: postgresql://${PG_OPEN_WEBUI_USER}:${PG_OPEN_WEBUI_PASSWORD}@${PG_OPEN_WEBUI_HOST:-postgres}:5432/${PG_OPEN_WEBUI_DB:-webui_db}
+      DATABASE_URL: postgresql://${LOCAL_POSTGRES_OPEN_WEBUI_USER}:${LOCAL_POSTGRES_OPEN_WEBUI_PASSWORD}@${LOCAL_POSTGRES_OPEN_WEBUI_HOST:-postgres}:5432/${LOCAL_POSTGRES_OPEN_WEBUI_DB:-webui_db}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

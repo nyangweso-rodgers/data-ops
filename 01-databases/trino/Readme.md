@@ -58,7 +58,7 @@ CREATE TABLE test.orders.nation AS SELECT * FROM tpch.tiny.nation;   -- copy int
    CREATE CATALOG pg_test USING postgresql WITH (
      "connection-url" = 'jdbc:postgresql://postgres:5432/test_orders',
      "connection-user" = 'postgres',
-     "connection-password" = '${ENV:LOCAL_USERS_PG_DB_PASSWORD}'
+     "connection-password" = '${ENV:LOCAL_POSTGRES_DB_PASSWORD}'
    );
    SHOW SCHEMAS FROM pg_test;
    SELECT * FROM pg_test.public.<table>;
