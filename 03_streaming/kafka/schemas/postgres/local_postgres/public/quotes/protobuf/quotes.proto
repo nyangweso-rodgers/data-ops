@@ -1,0 +1,19 @@
+// Contract for local_postgres.public.quotes -> topic local_postgres_protobuf.public.quotes
+// Field numbers identify fields on the wire: never change or reuse one.
+// The contract must match what the Connect converter derives exactly, field options included.
+syntax = "proto3";
+package local_postgres_protobuf.public.quotes;
+
+import "google/type/date.proto";
+
+message Value {
+  string id = 1;
+  string content = 2;
+  optional string author = 3;
+  optional string author_slug = 4;
+  optional int32 length = 5;
+  repeated string tags = 6;
+  optional google.type.Date date_added = 7;
+  optional google.type.Date date_modified = 8;
+  optional string _sync_at = 9; // timestamptz, ISO 8601 in UTC
+}

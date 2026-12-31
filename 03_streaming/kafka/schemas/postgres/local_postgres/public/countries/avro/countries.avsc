@@ -1,0 +1,26 @@
+{
+  "type": "record",
+  "name": "Value",
+  "namespace": "local_postgres_avro.public.countries",
+  "fields": [
+    { "name": "uuid", "type": "string" },
+    { "name": "alpha_3", "type": ["null", "string"], "default": null },
+    { "name": "alpha_2", "type": ["null", "string"], "default": null },
+    { "name": "numeric_code", "type": ["null", "string"], "default": null },
+    { "name": "common_name", "type": "string" },
+    { "name": "official_name", "type": ["null", "string"], "default": null },
+    { "name": "region", "type": ["null", "string"], "default": null },
+    { "name": "subregion", "type": ["null", "string"], "default": null },
+    { "name": "population", "type": ["null", "long"], "default": null },
+    { "name": "area_km2", "type": ["null", "double"], "default": null },
+    { "name": "landlocked", "type": ["null", "boolean"], "default": null },
+    { "name": "sovereign", "type": ["null", "boolean"], "default": null },
+    { "name": "un_member", "type": ["null", "boolean"], "default": null },
+    { "name": "continents", "type": ["null", { "type": "array", "items": ["null", "string"] }], "default": null },
+    { "name": "timezones", "type": ["null", { "type": "array", "items": ["null", "string"] }], "default": null },
+    { "name": "borders", "type": ["null", { "type": "array", "items": ["null", "string"] }], "default": null },
+    { "name": "flag_png", "type": ["null", "string"], "default": null },
+    { "name": "last_updated_timestamp", "type": ["null", "string"], "default": null },
+    { "name": "_sync_at", "type": ["null", "string"], "default": null }
+  ]
+}

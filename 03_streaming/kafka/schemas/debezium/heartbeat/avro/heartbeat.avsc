@@ -1,0 +1,6 @@
+{
+  "type": "record",
+  "name": "Heartbeat",
+  "namespace": "io.debezium.connector.common",
+  "fields": [{ "name": "ts_ms", "type": "long" }]
+}

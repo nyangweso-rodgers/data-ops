@@ -1,0 +1,25 @@
+# Consumer contract: topic local_postgres_protobuf.public.quotes -> MySQL test.quotes_consumer
+# Run by services/consumer: restart kafka-consumer after a change. Only the columns listed here are written; types are MySQL's own.
+topic: local_postgres_protobuf.public.quotes
+format: protobuf
+group_id: consumer-mysql-test-quotes # its saved position in the topic; a new name starts over
+start: earliest # earliest | latest - where a group with no saved position starts
+
+batch_size: 500 # most messages per write
+batch_wait_seconds: 5 # how often to write: a batch waits this long after its first message, unless it fills up
+write_attempts: 5 # tries when MySQL can't be reached, 1, 2, 4 ... s apart; then this table's sync stops
+
+destination:
+  database: test
+  table: quotes_consumer # test.quotes is another application's table
+
+key: id # the message key's column, the table's primary key
+columns: # field: the message field, when the column has another name
+  - { name: id, type: varchar(64), nullable: false }
+  - { name: content, type: text, nullable: false }
+  - { name: author, type: varchar(255), nullable: true }
+  - { name: length, type: int, nullable: true }
+  - { name: tags, type: json, nullable: false }
+  - { name: date_added, type: date, nullable: true }
+  - { name: date_modified, type: date, nullable: true }
+  - { name: synced_at, field: _sync_at, type: datetime(6), nullable: true }

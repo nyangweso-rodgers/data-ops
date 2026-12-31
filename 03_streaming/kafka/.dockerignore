@@ -1,0 +1,8 @@
+# Applies to every services/*/Dockerfile: they all build with this folder as the context, so a
+# COPY path starts here (e.g. COPY services/kafka/x.jar ...).
+**/.git
+**/*.md
+**/*.log
+**/node_modules
+**/test
+**/bigquery-keyfile.json

@@ -1,10 +1,10 @@
 # 03_streaming/kafka/Makefile
 # Kafka commands (the root Makefile delegates kafka-* targets here, e.g. make kafka-dev-up)
 
-# Docker Compose file combinations
-COMPOSE_BASE := docker-compose-kafka.base.yml
-COMPOSE_DEV := -f $(COMPOSE_BASE) -f docker-compose-kafka.dev.yml
-COMPOSE_PROD := -f $(COMPOSE_BASE) -f docker-compose-kafka.prod.yml
+# Docker Compose files - dev.yml and prod.yml each extend docker-compose-kafka.base.yml,
+# so each is used on its own (base alone isn't runnable)
+COMPOSE_DEV := -f docker-compose-kafka.dev.yml
+COMPOSE_PROD := -f docker-compose-kafka.prod.yml
 
 # Docker Compose command with root .env file
 # Use relative path to avoid Windows path issues
@@ -18,7 +18,7 @@ include ../../ports.env
 URL := localhost:$(KAFKA_HOST_PORT) (UI: http://localhost:$(KAFKA_UI_HOST_PORT))
 
 .PHONY: help dev-up-build dev-up dev-stop dev-down dev-logs dev-restart \
-        prod-up prod-down prod-logs build dev-topics connectors-apply
+        prod-up prod-down prod-logs build dev-topics schemas-apply connectors-apply
 
 # Default target
 help:
@@ -40,9 +40,11 @@ help:
 	@echo "Other:"
 	@echo "  make build          - Rebuild images (no cache)"
 	@echo "  make dev-topics     - List topics"
-	@echo "  make connectors-apply [CLUSTER=cp-kafka-connect|debezium-connect] [DIRECTION=source|sink|cdc]"
+	@echo "  make schemas-apply [SYSTEM=postgres|...] [DATABASE=...] [DRY_RUN=1]"
+	@echo "                      - Register the contracts in schemas/ in Schema Registry (before connectors-apply)"
+	@echo "  make connectors-apply [CLUSTER=kafka-connect|debezium] [DIRECTION=source|sink|cdc]"
 	@echo "                        [SYSTEM=postgres|...] [DATABASE=...] [FORMAT=json|avro|protobuf] [DRY_RUN=1]"
-	@echo "                      - Create/update connectors from connectors/<cluster>/configs/<direction>/<system>/<database>/"
+	@echo "                      - Create/update connectors from config/{kafka-connect,debezium}/<direction>/<system>/<database>/"
 
 # ──────────────────────────────────────────────────────────────
 # Development
@@ -87,7 +89,7 @@ prod-logs:
 # ──────────────────────────────────────────────────────────────
 build:
 	@echo "Rebuilding Kafka images..."
-	@$(DOCKER_COMPOSE) -f $(COMPOSE_BASE) build --no-cache
+	@$(DOCKER_COMPOSE) $(COMPOSE_DEV) build --no-cache
 	@echo "✓ Build complete"
 
 # ──────────────────────────────────────────────────────────────
@@ -96,13 +98,20 @@ build:
 dev-topics:
 	@$(DOCKER_COMPOSE) $(COMPOSE_DEV) exec kafka kafka-topics --bootstrap-server kafka:29092 --list
 
-# PUT each connectors/<cluster>/configs/<direction>/<system>/<database>/<table>-<format>.json
+# Register schemas/<system>/<database>/<schema>/<table>/<format>/ contracts. Connectors with
+# auto.register.schemas=false only publish what is registered here, so run this first.
+schemas-apply:
+	@uv run --no-project python scripts/register_schemas.py \
+		--registry http://localhost:$(KAFKA_SCHEMA_REGISTRY_HOST_PORT) \
+		$(if $(SYSTEM),--system $(SYSTEM)) $(if $(DATABASE),--database $(DATABASE)) $(if $(DRY_RUN),--dry-run)
+
+# PUT each config/{kafka-connect,debezium}/<direction>/<system>/<database>/<table>-<format>.json
 # to its Connect cluster (creates or updates - safe to re-run).
 # Filters: CLUSTER, DIRECTION, SYSTEM, DATABASE, FORMAT; DRY_RUN=1 only validates.
 connectors-apply:
 	@uv run --no-project python scripts/apply_connectors.py \
-		--cluster cp-kafka-connect=http://localhost:$(KAFKA_CONNECT_HOST_PORT) \
-		--cluster debezium-connect=http://localhost:$(DEBEZIUM_CONNECT_HOST_PORT) \
+		--cluster kafka-connect=http://localhost:$(KAFKA_CONNECT_HOST_PORT) \
+		--cluster debezium=http://localhost:$(DEBEZIUM_CONNECT_HOST_PORT) \
 		$(if $(CLUSTER),--only $(CLUSTER)) $(if $(DIRECTION),--direction $(DIRECTION)) \
 		$(if $(SYSTEM),--system $(SYSTEM)) $(if $(DATABASE),--database $(DATABASE)) \
 		$(if $(FORMAT),--format $(FORMAT)) $(if $(DRY_RUN),--dry-run)

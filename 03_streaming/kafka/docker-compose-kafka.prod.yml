@@ -1,18 +1,27 @@
 # 03_streaming/kafka/docker-compose-kafka.prod.yml
-# Production override (single self-hosted broker)
+# Production (single self-hosted broker) - each service extends docker-compose-kafka.base.yml
 #
-# Prerequisites:
-#   - KAFKA_ADVERTISED_HOST set to the hostname/IP external clients use to reach the
-#     broker - compose refuses to start without it
-#   - Broker/registry/connect ports are published by base.yml - restrict them at the
-#     firewall / security group
+# Prerequisites (compose refuses to start without the variables):
+#   - KAFKA_ADVERTISED_HOST: hostname/IP external clients use to reach the broker
+#   - PG_SOURCE_USER, PG_SOURCE_PASSWORD: Postgres login the connector configs use; Debezium
+#     needs a role that can replicate
+#   - The broker port is open to other machines and has no TLS or login (PLAINTEXT) - restrict
+#     it at the firewall / security group
+#
+# Schema Registry, both Connect REST APIs and kafka-ui have no login, so they are published on
+# 127.0.0.1 only: usable on the server itself (e.g. make kafka-connectors-apply) or through an
+# SSH tunnel, not from other machines.
 #
 # kafka-ui is disabled in prod (profile "tools"). To start it anyway:
 #   docker-compose ... --profile tools up -d kafka-ui
 #
 # Usage:
 #   make kafka-prod-up
-#   (= docker-compose -p data-ops --env-file ../../.env --env-file ../../ports.env -f docker-compose-kafka.base.yml -f docker-compose-kafka.prod.yml up -d)
+#   (= docker-compose -p data-ops --env-file ../../.env --env-file ../../ports.env -f docker-compose-kafka.prod.yml up -d)
+
+x-kafka-prod-pg-source: &kafka-prod-pg-source
+  PG_SOURCE_USER: ${PG_SOURCE_USER:?set in the env file}
+  PG_SOURCE_PASSWORD: ${PG_SOURCE_PASSWORD:?set in the env file}
 
 x-kafka-prod-logging: &kafka-prod-logging
   driver: "json-file"
@@ -22,11 +31,15 @@ x-kafka-prod-logging: &kafka-prod-logging
 
 services:
   kafka:
+    extends:
+      file: docker-compose-kafka.base.yml
+      service: kafka
     environment:
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://${KAFKA_ADVERTISED_HOST:?set KAFKA_ADVERTISED_HOST}:${KAFKA_HOST_PORT:?see ports.env}
-      KAFKA_JMX_HOSTNAME: ${KAFKA_ADVERTISED_HOST:?set KAFKA_ADVERTISED_HOST}
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://${KAFKA_ADVERTISED_HOST:?set in the env file}:${KAFKA_HOST_PORT:?see ports.env}
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false" # create topics explicitly in production
       KAFKA_LOG_RETENTION_HOURS: ${KAFKA_LOG_RETENTION_HOURS:-168}
+    ports:
+      - "${KAFKA_HOST_PORT:?see ports.env}:9092"
     restart: always
     deploy:
       resources:
@@ -38,13 +51,14 @@ services:
           memory: 2G
     logging: *kafka-prod-logging
 
-  kafka-ui:
-    profiles: ["tools"] # not started by default in production
-    restart: "no"
-
   kafka-schema-registry:
+    extends:
+      file: docker-compose-kafka.base.yml
+      service: kafka-schema-registry
     environment:
       SCHEMA_REGISTRY_DEBUG: "false"
+    ports:
+      - "127.0.0.1:${KAFKA_SCHEMA_REGISTRY_HOST_PORT:?see ports.env}:8081"
     restart: always
     deploy:
       resources:
@@ -53,7 +67,13 @@ services:
           memory: 1G
     logging: *kafka-prod-logging
 
-  cp-kafka-connect:
+  kafka-connect:
+    extends:
+      file: docker-compose-kafka.base.yml
+      service: kafka-connect
+    environment: *kafka-prod-pg-source # merged key by key into base's environment
+    ports:
+      - "127.0.0.1:${KAFKA_CONNECT_HOST_PORT:?see ports.env}:8083"
     restart: always
     deploy:
       resources:
@@ -62,7 +82,13 @@ services:
           memory: 3G
     logging: *kafka-prod-logging
 
-  debezium-connect:
+  debezium:
+    extends:
+      file: docker-compose-kafka.base.yml
+      service: debezium
+    environment: *kafka-prod-pg-source
+    ports:
+      - "127.0.0.1:${DEBEZIUM_CONNECT_HOST_PORT:?see ports.env}:8083"
     restart: always
     deploy:
       resources:
@@ -70,3 +96,20 @@ services:
           cpus: "2"
           memory: 3G
     logging: *kafka-prod-logging
+
+  kafka-ui:
+    extends:
+      file: docker-compose-kafka.base.yml
+      service: kafka-ui
+    profiles: ["tools"] # not started by default in production
+    ports:
+      - "127.0.0.1:${KAFKA_UI_HOST_PORT:?see ports.env}:8080"
+    restart: "no"
+
+networks:
+  data-ops-network:
+    external: true
+
+volumes:
+  kafka-data:
+    name: kafka-data

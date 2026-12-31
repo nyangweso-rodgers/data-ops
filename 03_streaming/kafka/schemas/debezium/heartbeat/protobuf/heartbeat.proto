@@ -1,0 +1,7 @@
+// Debezium's own heartbeat message (see docs/architecture.md, Schema contracts)
+syntax = "proto3";
+package io.debezium.connector.common;
+
+message Heartbeat {
+  int64 ts_ms = 1;
+}

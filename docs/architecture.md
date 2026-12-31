@@ -25,7 +25,7 @@
 - **Network:** every container joins the external `data-ops-network` and is reachable by container name.
 - **Volumes:** named volumes use a pinned `name:` so root and stack-level runs share data.
 - **Prod-only tooling** (admin UIs) is disabled in prod with `profiles: ["tools"]`.
-- **Images:** use the official image directly and configure it in compose (`environment`, `command`, mounts, `healthcheck`). Add a Dockerfile only when the image itself must change: plugins/drivers (cp-kafka-connect, nifi, superset, grafana) or your own code/dependencies (airflow, dagster, prefect, ml-flow, docusaurus).
+- **Images:** use the official image directly and configure it in compose (`environment`, `command`, mounts, `healthcheck`). Add a Dockerfile only when the image itself must change: plugins/drivers (kafka-connect, nifi, superset, grafana) or your own code/dependencies (airflow, dagster, prefect, ml-flow, docusaurus).
 
 ## Services
 
@@ -40,7 +40,7 @@ Host ports live only in [`ports.env`](../ports.env); `make ports` lists them wit
 | elasticsearch | `01-databases/elasticsearch` ([architecture](../01-databases/elasticsearch/docs/architecture.md)) | elasticsearch 9.2, kibana | `elasticsearch_data` | – | self-hosted | ✓ |
 | neo4j | `01-databases/neo4j` ([architecture](../01-databases/neo4j/docs/architecture.md)) | neo4j 4.4 | `neo4j_data` | – | self-hosted | ✓ |
 | trino | `01-databases/trino` ([architecture](../01-databases/trino/docs/architecture.md)) | trino 477 | `etc/catalog` | postgres | self-hosted | ✓ |
-| kafka | `03_streaming/kafka` ([architecture](../03_streaming/kafka/docs/architecture.md)) | kafka (KRaft, no ZooKeeper), schema-registry, cp-kafka-connect, debezium-connect, kafka-ui (tools; also manages both Connect clusters) | `kafka-data` | postgres (connectors) | self-hosted | ✓ |
+| kafka | `03_streaming/kafka` ([architecture](../03_streaming/kafka/docs/architecture.md)) | kafka (KRaft, no ZooKeeper), schema-registry, kafka-connect, debezium, kafka-ui (tools; also manages both Connect clusters) | `kafka-data` | postgres (connectors) | self-hosted | ✓ |
 | clickhouse | `06_data_warehouse/clickhouse` | clickhouse-server 24.8, tabix (tools) | `clickhouse-server-data` | – | self-hosted | ✓ |
 | airflow | `workflows/airflow` | webserver, scheduler (LocalExecutor) | metadata DB | postgres | RDS + S3 task logs | ✓ |
 | dagster | `workflows/dagster` | gRPC server, webserver, daemon | metadata DB | postgres | RDS | ✓ |
@@ -87,7 +87,7 @@ IDs are referenced from comments in the compose files. Stacks with their own arc
 - **X10** First build + `dev-up` of every converted stack except postgres/mysql (so far only `docker-compose config` has been validated). Next up: the uv-based images in this order - dagster, prefect, ml-flow (no apt step, so they don't depend on the Debian mirror), then airflow (still needs apt for `mysqlclient`). Smoke-test each: `dagster --version`; a real Prefect flow run (checks the pydantic 2.14 upgrade from the lock); `mlflow --version` + `import psycopg2, boto3`; `airflow version` + `dbt --version` + `import dataflow`.
 - **X15** Grafana is the only stack that isn't self-contained: it mounts `../../monitoring-and-observability/{02-prometheus,03-loki}` configs. Move them into `07_dashboards/grafana/` so the stack can be extracted like the others (see README "Take any service and deploy it on its own").
 - **X14** `python:3.10-slim` (dagster, ml-flow) is flagged with high-severity CVEs. Move to a newer Python slim image once DG1 is resolved; ml-flow can move now.
-- **X11** Add the prod env vars that are still missing from `.env`: `RDS_HOSTNAME`, `RDS_PORT`, `RDS_USERNAME`, `RDS_PASSWORD`, `KAFKA_ADVERTISED_HOST`, `PREFECT_RDS_DB_URL`, `PREFECT_PUBLIC_URL`, `GRAFANA_ROOT_URL`, `NIFI_SINGLE_USER_USERNAME`, `NIFI_SINGLE_USER_PASSWORD`, `MLFLOW_ARTIFACTS_S3_URI`. `WEBHOOK_URL`, `N8N_ENCRYPTION_KEY`, `MB_SITE_URL`, `WEBUI_SECRET_KEY` and the DB passwords exist, but with dev values.
+- **X11** Add the prod env vars that are still missing from `.env`: `RDS_HOSTNAME`, `RDS_PORT`, `RDS_USERNAME`, `RDS_PASSWORD`, `KAFKA_ADVERTISED_HOST`, `PG_SOURCE_USER`, `PG_SOURCE_PASSWORD`, `PREFECT_RDS_DB_URL`, `PREFECT_PUBLIC_URL`, `GRAFANA_ROOT_URL`, `NIFI_SINGLE_USER_USERNAME`, `NIFI_SINGLE_USER_PASSWORD`, `MLFLOW_ARTIFACTS_S3_URI`. `WEBHOOK_URL`, `N8N_ENCRYPTION_KEY`, `MB_SITE_URL`, `WEBUI_SECRET_KEY` and the DB passwords exist, but with dev values.
 
 ### Databases
 
@@ -103,8 +103,7 @@ Postgres has none beyond the cross-cutting X3.
 ### Messaging & warehouse
 
 **kafka**
-- **K9** The Debezium Avro connector (`02-postgresdb-avro-for-customers.json`) uses Confluent's `AvroConverter`, which the Debezium image doesn't ship; registering it fails with a class-not-found error. Either use the JSON connector, switch to Apicurio (`ENABLE_APICURIO_CONVERTERS=true`, built into the image), or extend the image with the Confluent Avro converter jars.
-- **K10** Replace the BigQuery sink (plugin installed in the cp-kafka-connect `Dockerfile`, configs in `connectors/cp-kafka-connect/configs/sink/bigquery/`) with a ClickHouse sink (configs under `configs/sink/clickhouse/<database>/`) (e.g. `clickhouse/clickhouse-kafka-connect` from Confluent Hub) - there's no BigQuery access to test against.
+- **K10** Replace the BigQuery sink (plugin installed in the kafka-connect `Dockerfile`, configs in `config/kafka-connect/sink/bigquery/`) with a ClickHouse sink (configs under `config/kafka-connect/sink/clickhouse/<database>/`) (e.g. `clickhouse/clickhouse-kafka-connect` from Confluent Hub) - there's no BigQuery access to test against.
 
 **clickhouse**
 - No service-specific TODOs (see X3 for published ports).

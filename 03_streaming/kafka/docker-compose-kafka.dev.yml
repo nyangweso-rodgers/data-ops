@@ -1,28 +1,92 @@
 # 03_streaming/kafka/docker-compose-kafka.dev.yml
-# Development override
+# Development - each service extends docker-compose-kafka.base.yml
 #
 # Prerequisites:
-#   - Postgres running (01-databases/) if you use cp-kafka-connect / debezium-connect
+#   - LOCAL_POSTGRES_DB_USER, LOCAL_POSTGRES_DB_PASSWORD, LOCAL_MYSQL_DB_USERNAME and
+#     LOCAL_MYSQL_DB_PASSWORD set in ../../.env - compose
+#     refuses to start without them
+#   - Postgres running (01-databases/) if you use kafka-connect / debezium
 #   - Network must exist: docker network create data-ops-network
 #
 # Usage:
 #   make kafka-dev-up
-#   (= docker-compose -p data-ops --env-file ../../.env --env-file ../../ports.env -f docker-compose-kafka.base.yml -f docker-compose-kafka.dev.yml up -d)
+#   (= docker-compose -p data-ops --env-file ../../.env --env-file ../../ports.env -f docker-compose-kafka.dev.yml up -d)
+#   The root docker-compose.yml extends these services too.
+
+# Login the connector configs use (${env:PG_SOURCE_USER}). Debezium needs a role that can replicate.
+x-kafka-dev-pg-source: &kafka-dev-pg-source
+  PG_SOURCE_USER: ${LOCAL_POSTGRES_DB_USER:?set in .env}
+  PG_SOURCE_PASSWORD: ${LOCAL_POSTGRES_DB_PASSWORD:?set in .env}
+
+# Login that writes to MySQL: the JDBC sinks (${env:MYSQL_SINK_USER}) and kafka-consumer
+x-kafka-dev-mysql-sink: &kafka-dev-mysql-sink
+  MYSQL_SINK_USER: ${LOCAL_MYSQL_DB_USERNAME:?set in .env}
+  MYSQL_SINK_PASSWORD: ${LOCAL_MYSQL_DB_PASSWORD:?set in .env}
 
 services:
   kafka:
+    extends:
+      file: docker-compose-kafka.base.yml
+      service: kafka
+    environment:
+      # Where clients are told to connect: kafka:29092 inside the docker network, localhost from
+      # the host. The host port must equal the published one.
+      # https://rmoff.net/2018/08/02/kafka-listeners-explained/
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:${KAFKA_HOST_PORT:?see ports.env}
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    ports:
+      - "${KAFKA_INTERNAL_HOST_PORT:?see ports.env}:29092"
+      - "${KAFKA_HOST_PORT:?see ports.env}:9092"
     restart: "no" # No auto-restart for easier debugging
 
-  kafka-ui:
-    restart: "no"
-
   kafka-schema-registry:
+    extends:
+      file: docker-compose-kafka.base.yml
+      service: kafka-schema-registry
     environment:
       SCHEMA_REGISTRY_DEBUG: "true"
+    ports:
+      - "${KAFKA_SCHEMA_REGISTRY_HOST_PORT:?see ports.env}:8081"
     restart: "no"
 
-  cp-kafka-connect:
+  kafka-connect:
+    extends:
+      file: docker-compose-kafka.base.yml
+      service: kafka-connect
+    environment: # merged key by key into base's environment
+      <<: [*kafka-dev-pg-source, *kafka-dev-mysql-sink]
+    ports:
+      - "${KAFKA_CONNECT_HOST_PORT:?see ports.env}:8083"
     restart: "no"
 
-  debezium-connect:
+  debezium:
+    extends:
+      file: docker-compose-kafka.base.yml
+      service: debezium
+    environment: *kafka-dev-pg-source
+    ports:
+      - "${DEBEZIUM_CONNECT_HOST_PORT:?see ports.env}:8083"
     restart: "no"
+
+  kafka-consumer:
+    extends:
+      file: docker-compose-kafka.base.yml
+      service: kafka-consumer
+    environment: *kafka-dev-mysql-sink
+    restart: "no" # a stopped consumer stays visible instead of looping
+
+  kafka-ui:
+    extends:
+      file: docker-compose-kafka.base.yml
+      service: kafka-ui
+    ports:
+      - "${KAFKA_UI_HOST_PORT:?see ports.env}:8080"
+    restart: "no"
+
+networks:
+  data-ops-network:
+    external: true
+
+volumes:
+  kafka-data:
+    name: kafka-data

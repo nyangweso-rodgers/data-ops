@@ -1,31 +1,39 @@
-"""Apply Kafka Connect connector configs from ../connectors/<cluster>/configs/.
+"""Apply Kafka Connect connector configs from ../config/<cluster>/.
 
-Layout:  <cluster>/configs/<direction>/<system>/<database>/<table>-<format>.json
+Layout:  config/<cluster>/<direction>/<system>/<database>/<table>-<format>.json
+         cluster: the Connect service's name - kafka-connect | debezium
          direction: source | sink | cdc     format: json | avro | protobuf
 Each file is {"name": ..., "config": {...}} and "name" must equal the name derived
 from its path:  <system>-<database>-<table>-<direction>-<format>
-  e.g. cp-kafka-connect/configs/source/postgres/users/customers-json.json
+  e.g. config/kafka-connect/source/postgres/users/customers-json.json
        -> postgres-users-customers-source-json
 
 Configs are sent with PUT /connectors/<name>/config, which creates or updates the
 connector - so re-running is safe and this folder stays the source of truth.
 
+Contracts: a cdc connector with "value.converter.auto.register.schemas": "false" publishes only
+the columns in its tables' contracts (../schemas/<system>/<database>/<schema>/<table>/<format>/).
+They are sent as column.include.list, so they are listed once, in the contract. Other columns of
+the table are ignored; a table without a contract fails.
+
 Usage (normally via `make kafka-connectors-apply [CLUSTER=] [DIRECTION=] [SYSTEM=] [DATABASE=] [FORMAT=]`):
-    python apply_connectors.py --cluster cp-kafka-connect=http://localhost:8083 \
-                               --cluster debezium-connect=http://localhost:8084 \
+    python apply_connectors.py --cluster kafka-connect=http://localhost:8083 \
+                               --cluster debezium=http://localhost:8084 \
                                [--only CLUSTER] [--direction D] [--system S] [--database DB] \
                                [--format F] [--dry-run]
 """
 
 import argparse
 import json
+import re
 import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-CONNECTORS = Path(__file__).resolve().parent.parent / "connectors"
+CONFIG = Path(__file__).resolve().parent.parent / "config"
+SCHEMAS = CONFIG.parent / "schemas"
 DIRECTIONS = {"source", "sink", "cdc"}
 FORMATS = {"json", "avro", "protobuf"}
 
@@ -46,7 +54,7 @@ def request(method: str, url: str, body: dict | None = None) -> tuple[int, dict 
 
 
 def parse_path(configs: Path, path: Path) -> dict:
-    """Split configs/<direction>/<system>/<database>/<table>-<format>.json into its parts."""
+    """Split <direction>/<system>/<database>/<table>-<format>.json into its parts."""
     parts = path.relative_to(configs).parts
     if len(parts) != 4:
         raise ValueError("expected <direction>/<system>/<database>/<table>-<format>.json")
@@ -69,10 +77,40 @@ def load(path: Path, expected_name: str) -> dict:
     return doc
 
 
+def contract_columns(path: Path) -> list[str]:
+    """Column names in a contract: an Avro record's fields, or the fields of a .proto's message Value."""
+    if not path.is_file():
+        raise ValueError(f"no contract at {path.relative_to(SCHEMAS.parent).as_posix()}")
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".avsc":
+        columns = [f["name"] for f in json.loads(text)["fields"]]
+    else:
+        body = re.search(r"message Value \{(.*?)\n\}", re.sub(r"//.*", "", text), re.S)
+        columns = re.findall(r"(\w+)\s*=\s*\d+\s*[;\[]", body.group(1)) if body else []
+    if not columns:
+        raise ValueError(f"no columns found in {path.name}")
+    return columns
+
+
+def apply_contract(config: dict, meta: dict) -> dict:
+    """Limit a contract-based cdc connector to the columns in its tables' contracts."""
+    if meta["direction"] != "cdc" or config.get("value.converter.auto.register.schemas") != "false":
+        return config
+    if "column.include.list" in config or "column.exclude.list" in config:
+        raise ValueError("columns come from the contract - remove column.include.list / column.exclude.list")
+    ext = {"avro": ".avsc", "protobuf": ".proto"}[meta["format"]]
+    included = []
+    for name in config["table.include.list"].split(","):
+        schema, table = name.strip().split(".")
+        path = SCHEMAS / meta["system"] / meta["database"] / schema / table / meta["format"] / (table + ext)
+        included += [f"{schema}.{table}.{column}" for column in contract_columns(path)]
+    return {**config, "column.include.list": ",".join(included)}
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--cluster", action="append", required=True, metavar="NAME=URL",
-                   help="Connect cluster folder name and its REST URL (repeatable)")
+                   help="Connect cluster (= its folder in config/) and its REST URL (repeatable)")
     p.add_argument("--only", help="apply only this cluster")
     p.add_argument("--direction", choices=sorted(DIRECTIONS))
     p.add_argument("--system", help="e.g. postgres, bigquery, clickhouse")
@@ -90,7 +128,11 @@ def main() -> int:
 
     failures = 0
     for cluster, url in clusters.items():
-        configs = CONNECTORS / cluster / "configs"
+        configs = CONFIG / cluster
+        if not configs.is_dir():
+            print(f"  FAIL  {cluster}: {configs} does not exist")
+            failures += 1
+            continue
         selected = []
         for path in sorted(configs.rglob("*.json")):
             label = path.relative_to(configs).as_posix()
@@ -108,14 +150,17 @@ def main() -> int:
         for path, label, meta in selected:
             try:
                 doc = load(path, meta["name"])
+                config = apply_contract(doc["config"], meta)
             except (ValueError, json.JSONDecodeError) as e:
                 print(f"  FAIL  {label}: {e}")
                 failures += 1
                 continue
             if args.dry_run:
-                print(f"  ok    {label} -> {meta['name']} (dry run)")
+                columns = config.get("column.include.list")
+                note = f", {len(columns.split(','))} contract columns" if columns else ""
+                print(f"  ok    {label} -> {meta['name']} (dry run{note})")
                 continue
-            status, resp = request("PUT", f"{url}/connectors/{doc['name']}/config", doc["config"])
+            status, resp = request("PUT", f"{url}/connectors/{doc['name']}/config", config)
             if status in (200, 201):
                 print(f"  {'created' if status == 201 else 'updated'}  {doc['name']}")
                 applied.append(doc["name"])

@@ -1,0 +1,8 @@
+# Confluent plugins unpacked next to a Connect image build (scoped to services/, so a
+# doc/ or etc/ folder elsewhere isn't hidden)
+services/**/assets/
+services/**/etc/
+services/**/doc/
+
+# secrets
+bigquery-keyfile.json

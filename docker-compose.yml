@@ -1,4 +1,4 @@
-# Each service extends its stack's *.base.yml. Dependencies on services that live
+# Each service extends its stack's *.base.yml (Airflow and Kafka: *.dev.yml). Dependencies on services that live
 # in another stack's compose file (postgres, redis, neo4j, elasticsearch) are
 # declared here, since a base file can't depend_on a service it doesn't define.
 
@@ -110,31 +110,39 @@ services:
   # ============================================================================
   kafka:
     extends:
-      file: 03_streaming/kafka/docker-compose-kafka.base.yml
+      file: 03_streaming/kafka/docker-compose-kafka.dev.yml # base isn't runnable on its own
       service: kafka
 
   kafka-ui:
     extends:
-      file: 03_streaming/kafka/docker-compose-kafka.base.yml
+      file: 03_streaming/kafka/docker-compose-kafka.dev.yml # base isn't runnable on its own
       service: kafka-ui
 
   kafka-schema-registry:
     extends:
-      file: 03_streaming/kafka/docker-compose-kafka.base.yml
+      file: 03_streaming/kafka/docker-compose-kafka.dev.yml # base isn't runnable on its own
       service: kafka-schema-registry
 
   # Both Connect clusters read from / write to Postgres (JDBC source, Debezium CDC)
-  cp-kafka-connect:
+  kafka-connect:
     extends:
-      file: 03_streaming/kafka/docker-compose-kafka.base.yml
-      service: cp-kafka-connect
+      file: 03_streaming/kafka/docker-compose-kafka.dev.yml # base isn't runnable on its own
+      service: kafka-connect
     depends_on: *needs-postgres
 
-  debezium-connect:
+  debezium:
     extends:
-      file: 03_streaming/kafka/docker-compose-kafka.base.yml
-      service: debezium-connect
+      file: 03_streaming/kafka/docker-compose-kafka.dev.yml # base isn't runnable on its own
+      service: debezium
     depends_on: *needs-postgres
+
+  kafka-consumer: # writes to MySQL
+    extends:
+      file: 03_streaming/kafka/docker-compose-kafka.dev.yml # base isn't runnable on its own
+      service: kafka-consumer
+    depends_on:
+      mysql:
+        condition: service_healthy
 
   # ============================================================================
   # Airflow Services
