@@ -83,10 +83,10 @@ x-airflow-common: &airflow-common
     SC_EP_PG_DB_PASSWORD:
     SC_EP_PG_DB_NAME:
     # sc_clickhouse_cloud
-    SC_CLICKHOUSE_CLOUD_HOST:
-    SC_CLICKHOUSE_CLOUD_PORT:
-    SC_CLICKHOUSE_CLOUD_USER:
-    SC_CLICKHOUSE_CLOUD_PASSWORD:
+    SC_CH_HOST:
+    SC_CH_PORT:
+    SC_CH_USER:
+    SC_CH_PASSWORD:
     # sc_jira_api
     JIRA_URL:
     JIRA_EMAIL:

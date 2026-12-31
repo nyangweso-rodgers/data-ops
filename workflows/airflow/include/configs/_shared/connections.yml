@@ -126,10 +126,10 @@ connections:
   sc_clickhouse_cloud:
     conn_type: clickhouse
     description: ClickHouse Cloud (destination of amtdb, ccs)
-    host: ${SC_CLICKHOUSE_CLOUD_HOST}
-    port: ${SC_CLICKHOUSE_CLOUD_PORT:-8443} # 8443 = TLS - goes with secure: true
-    login: ${SC_CLICKHOUSE_CLOUD_USER}
-    password: ${SC_CLICKHOUSE_CLOUD_PASSWORD}
+    host: ${SC_CH_HOST}
+    port: ${SC_CH_PORT:-8443} # 8443 = TLS - goes with secure: true
+    login: ${SC_CH_USER}
+    password: ${SC_CH_PASSWORD}
     send_receive_timeout: 300 # s - per query, sending and reading
     connect_timeout: 30 # s - giving up on reaching the server
     secure: true # TLS - ClickHouse Cloud (port 8443)

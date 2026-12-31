@@ -36,13 +36,13 @@ The three concerns are kept apart on purpose:
 `configs/connections.yml` → NiFi-native chain:
 
 ```
-.env (NIFI_CONN_*, SC_CLICKHOUSE_CLOUD_*) -> container env CONN_*  (docker-compose-nifi.base.yml)
+.env (NIFI_CONN_*, SC_CH_*) -> container env CONN_*  (docker-compose-nifi.base.yml)
     -> Parameter Provider "env-connections"  (Environment Variable provider, CONN_.* only)
     -> Parameter Context "connections"       (*_PASSWORD params stored as sensitive)
     -> Controller Services in the root group: postgres-local, mysql-local, clickhouse, clickhouse-sc
 ```
 
-Unset `NIFI_CONN_*` values fall back to the local `postgres` / `mysql` / `clickhouse-server` containers. `clickhouse-sc` is ClickHouse Cloud, built from `SC_CLICKHOUSE_CLOUD_*` (port must be the HTTPS one, 8443).
+Unset `NIFI_CONN_*` values fall back to the local `postgres` / `mysql` / `clickhouse-server` containers. `clickhouse-sc` is ClickHouse Cloud, built from `SC_CH_*` (port must be the HTTPS one, 8443).
 
 ## Pipelines
 
@@ -118,7 +118,7 @@ docker volume create nifi-flows
 | After changing | Run |
 |---|---|
 | `configs/`, `schemas/` or `pipelines/` | `make nifi-provision` (preview: `make nifi-provision-dry-run`) |
-| A `NIFI_CONN_*` / `SC_CLICKHOUSE_CLOUD_*` value in `.env` | `make nifi-dev-restart` (the nifi container must see the new env) |
+| A `NIFI_CONN_*` / `SC_CH_*` value in `.env` | `make nifi-dev-restart` (the nifi container must see the new env) |
 | Which `#{param}` a sensitive property references | `docker-compose ... run --rm nifi-provisioner --force` (NiFi masks sensitive values, so this can't be detected) |
 | The Dockerfile (drivers) | `make nifi-dev-up-build` |
 

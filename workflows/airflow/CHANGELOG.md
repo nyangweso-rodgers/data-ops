@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.1] - 2026-12-31
+
+**Contributors:** Rodgers Nyangweso
+
+## Changed
+
+- **The ClickHouse Cloud variables are now `SC_CH_HOST`, `SC_CH_PORT`, `SC_CH_USER` and `SC_CH_PASSWORD`** (were `SC_CLICKHOUSE_CLOUD_*`), as in the root `.env`. The ECS task definitions expect the same names as keys in the Secrets Manager secret.
+
 ## [2.1.0] - 2026-12-31
 
 **Contributors:** Rodgers Nyangweso

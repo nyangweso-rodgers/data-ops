@@ -79,10 +79,10 @@
         { "name": "SC_REPORTING_SERVICE_PG_DB_NAME", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_REPORTING_SERVICE_PG_DB_NAME::" },
         { "name": "POSTGRES_DB_PORT", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:POSTGRES_DB_PORT::" },
 
-        { "name": "SC_CLICKHOUSE_CLOUD_HOST", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_CLICKHOUSE_CLOUD_HOST::" },
-        { "name": "SC_CLICKHOUSE_CLOUD_PORT", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_CLICKHOUSE_CLOUD_PORT::" },
-        { "name": "SC_CLICKHOUSE_CLOUD_USER", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_CLICKHOUSE_CLOUD_USER::" },
-        { "name": "SC_CLICKHOUSE_CLOUD_PASSWORD", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_CLICKHOUSE_CLOUD_PASSWORD::" },
+        { "name": "SC_CH_HOST", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_CH_HOST::" },
+        { "name": "SC_CH_PORT", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_CH_PORT::" },
+        { "name": "SC_CH_USER", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_CH_USER::" },
+        { "name": "SC_CH_PASSWORD", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:SC_CH_PASSWORD::" },
 
         { "name": "JIRA_URL", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:JIRA_URL::" },
         { "name": "JIRA_EMAIL", "valueFrom": "arn:aws:secretsmanager:<REGION>:<ACCOUNT_ID>:secret:<SECRET_NAME>:JIRA_EMAIL::" },

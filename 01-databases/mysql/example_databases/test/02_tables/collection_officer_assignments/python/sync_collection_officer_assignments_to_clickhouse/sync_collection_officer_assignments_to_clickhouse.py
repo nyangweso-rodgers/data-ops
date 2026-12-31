@@ -56,11 +56,11 @@ BATCH_SIZE = int(os.getenv("SYNC_BATCH_SIZE", "10000"))
 # ClickHouse Cloud Configuration
 # ============================================================================
 CLICKHOUSE_CONFIG = {
-    "host": os.getenv("SC_CLICKHOUSE_CLOUD_HOST"),
-    "port": int(os.getenv("SC_CLICKHOUSE_CLOUD_PORT", "8443")),
-    "username": os.getenv("SC_CLICKHOUSE_CLOUD_USER"),
-    "password": os.getenv("SC_CLICKHOUSE_CLOUD_PASSWORD"),
-    "database": os.getenv("SC_CLICKHOUSE_CLOUD_DATABASE", "automations"),
+    "host": os.getenv("SC_CH_HOST"),
+    "port": int(os.getenv("SC_CH_PORT", "8443")),
+    "username": os.getenv("SC_CH_USER"),
+    "password": os.getenv("SC_CH_PASSWORD"),
+    "database": os.getenv("SC_CH_DATABASE", "automations"),
     "secure": True,
     "verify": True,
 }
