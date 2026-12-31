@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.1.0] - 2026-12-31
+
+**Contributors:** Rodgers Nyangweso
+
+## Added
+
+- **Dead-letter topic for the MySQL sink** (`dlq.mysql-test-countries-sink-avro`): a message it can't use is set aside with its error, and the sink carries on instead of stopping.
+- **"Which tool when" in `docs/architecture.md`:** Debezium, Kafka Connect, our consumer and Airflow, with the test results behind it.
+
+## Changed
+
+- **The MySQL sink writes rows in groups** (`rewriteBatchedStatements=true`): about 4 times faster in our test.
+
 ## [2.0.0] - 2026-12-28
 
 **Contributors:** Rodgers Nyangweso

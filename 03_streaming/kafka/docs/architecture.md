@@ -9,6 +9,7 @@ Streaming and change-data-capture (CDC) stack: a single Kafka broker running in 
   - [4. Kafka Connect](#4-kafka-connect-confluentinccp-kafka-connect841)
   - [5. Debezium](#5-debezium-quayiodebeziumconnect371final)
   - [6. Consumer](#6-consumer-python312-slim)
+- [Which tool when](#which-tool-when)
 - [Setup](#setup)
   - [Dev & Prod](#dev--prod)
 - [Resources & Further Reading](#resources--further-reading)
@@ -150,6 +151,16 @@ Applies to both Connect clusters, `kafka-connect` and `debezium`.
 - **Secrets:** configs never contain credentials. They use `${env:PG_SOURCE_USER}` / `${env:PG_SOURCE_PASSWORD}`, resolved by each worker's `EnvVarConfigProvider` from its environment (dev: `LOCAL_POSTGRES_DB_USER` / `LOCAL_POSTGRES_DB_PASSWORD` in the root `.env`; prod: `PG_SOURCE_USER` / `PG_SOURCE_PASSWORD`, both required). The REST API and kafka-ui only ever show the placeholder.
 - **Avro / Protobuf:** both Connect images ship Confluent's converters. Set `value.converter` to `io.confluent.connect.avro.AvroConverter` or `io.confluent.connect.protobuf.ProtobufConverter`, plus `value.converter.schema.registry.url`. For Protobuf also set `"value.converter.optional.for.nullables": "true"`, or a `NULL` text column arrives as an empty string.
 
+### Dead-letter topic
+
+The MySQL sink sets aside messages it can't use and carries on. They go to `dlq.mysql-test-countries-sink-avro`, each with headers that give the error and the original topic, partition and offset.
+
+- **What goes there:** messages that can't be decoded, and rows MySQL refuses (e.g. a value too long for its column), the latter after about 30 s of retries.
+- **What doesn't:** messages waiting during a MySQL outage. The task stops instead, and needs a restart: `curl -X POST "localhost:8083/connectors/<name>/restart?includeTasks=true&onlyFailed=true"`.
+- **Nothing replays them.** Read the topic in kafka-ui, fix the cause, then change the row in the source so it is published again.
+- **`errors.tolerance: all` needs the dead-letter topic with it.** On its own it drops messages without a trace.
+- **Check the task state, not only the connector's.** When a task has failed, the connector still says `RUNNING`.
+
 ## 5. Debezium: `quay.io/debezium/connect:3.7.1.Final`
 
 **The default for publishing database tables.** Debezium reads the database's change log, so it sees every committed change as it happens.
@@ -245,6 +256,57 @@ A message that can't be read, a value that doesn't fit, or a field removed from 
 - **After a hard kill** it waits up to 45 s before reading, until Kafka gives up on the old process. A normal stop has no such wait.
 
 Not there yet: a dead-letter topic, alerting on `unhealthy`, and prod (there is no MySQL login for prod).
+
+# Which tool when
+
+| Job                                                       | Tool                                                                      |
+| --------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Publish a database table's changes to Kafka               | **Debezium**                                                              |
+| Copy a topic into a database or warehouse as it is        | **Kafka Connect**, with a dead-letter topic                               |
+| Exact types, or rules and transformations on each message | **Our consumer**                                                          |
+| Load data every few minutes or slower, or from an API     | **Airflow** ([its docs](../../../workflows/airflow/docs/architecture.md)) |
+| Joins and aggregations                                    | SQL in the warehouse, after loading                                       |
+
+**Kafka Connect is the default for sinks.** Use our consumer when there is a reason you can name, because we own its bugs. Debezium vs the JDBC source is covered [above](#debezium-vs-jdbc-source-what-we-tested).
+
+## Kafka Connect vs our consumer: what we tested
+
+On 2026-12-31, from the same topics into MySQL, on a separate test stack. Kafka Connect was the JDBC sink 10.7.6.
+
+| What happened                                               | Kafka Connect                                                         | Our consumer                                  |
+| ----------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------- |
+| Corrupt message                                             | stops by default; with a dead-letter topic, sets it aside and goes on | stops that table                              |
+| Value too long for its column                               | the same, after about 30 s of retries                                 | stops that table                              |
+| Field added to the published contract                       | ignored                                                               | ignored                                       |
+| Field removed from the published contract                   | **old value kept on existing rows, `NULL` on new ones, no error**     | stops that table                              |
+| Whole number changed to a decimal                           | **100.7 saved as 101, no error**                                      | stops that table                              |
+| Number changed to text (Schema Registry refuses it; forced) | stops, after the retries                                              | stops that table                              |
+| MySQL down for longer than the retries                      | the task stops, no messages lost                                      | the table stops (not tested past the retries) |
+| Starting again after a stop                                 | restart the task by hand                                              | restart the container by hand                 |
+| Shows that something stopped                                | only in the *task* state; the connector still says `RUNNING`          | container turns `unhealthy`                   |
+
+- **Kafka Connect is good at running a pipeline and doesn't notice that the data's meaning changed.** Our consumer is the opposite.
+- **Schema Registry doesn't close that gap.** It accepted both changes in bold: it checks that messages can still be read, not that the destination stays right. Before removing or retyping a published field, check who uses it.
+- **Neither alerts by itself.**
+
+### Speed
+
+One million small rows (3 columns), everything on one laptop. Compare the rows with each other; the absolute numbers won't carry over.
+
+| Setup                                                 | Rows per second |
+| ----------------------------------------------------- | --------------- |
+| 1 partition, Connect, defaults                        | 3,200           |
+| 1 partition, Connect, `rewriteBatchedStatements=true` | 14,200          |
+| 1 partition, Connect, that and batches of 3,000       | 27,000          |
+| 1 partition, our consumer, batches of 500             | 9,600           |
+| 1 partition, our consumer, batches of 3,000           | 17,600          |
+| 4 partitions, Connect, 4 tasks, batches of 3,000      | 38,900          |
+| 4 partitions, our consumer, 2 containers              | 25,100          |
+| 4 partitions, our consumer, 4 containers              | 33,200          |
+
+- **For a MySQL sink, always put `rewriteBatchedStatements=true` in `connection.url`.** Without it the driver sends rows one at a time.
+- **Partitions limit how far a sink scales:** each one feeds a single worker in a group. Our topics have one, which is plenty for a few hundred rows.
+- **Memory:** Kafka Connect used 1-1.7 GB, our consumer about 95 MB per container.
 
 # Setup
 
