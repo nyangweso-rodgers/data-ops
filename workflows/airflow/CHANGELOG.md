@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.1.0] - 2026-12-31
+
+**Contributors:** Rodgers Nyangweso
+
+## Changed
+
+- **The containers get only the variables Airflow uses,** listed by name in `docker-compose-airflow.base.yml`, instead of the whole root `.env` with every other stack's passwords. The admin user's variables go to the scheduler only, which creates that user.
+- **A new connection needs one more step:** list its variables' names in `docker-compose-airflow.base.yml`. The error for a missing variable says so.
+
 ## [2.0.0] - 2026-12-28
 
 **Contributors:** Rodgers Nyangweso

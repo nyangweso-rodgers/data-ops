@@ -20,7 +20,7 @@ from the configs.
 # Setup
 
 Everything runs in Docker from this folder. Variables come from the repo root's `.env` (and
-`ports.env`), which docker-compose passes to every container.
+`ports.env`). The containers get only the ones listed under `environment` in the compose files.
 
 ```sh
 make dev-up-build    # build the image and start Airflow (first start initializes the metadata DB)
@@ -90,7 +90,7 @@ The rules that hold everywhere:
 1. **Contract.** Describe the source table or API stream in
    `include/schemas/<system>/.../<table>.yml` (see [Source contracts](#source-contracts)).
 2. **Connections.** Add any new connection to `include/configs/_shared/connections.yml`, with
-   its variables in `.env` (see [Connections](#connections)).
+   its variables in `.env` and their names in `docker-compose-airflow.base.yml` (see [Connections](#connections)).
 3. **Type table.** If this (source, destination) pair is new, add its type table to
    `include/mappers/type_mapper.py`. Unmapped types fail loudly; they are never guessed.
 4. **Config block.** Add a block to the source system's file: `include/configs/<source>.yml`, or

@@ -15,8 +15,8 @@ x-airflow-common: &airflow-common
     dockerfile: Dockerfile
   image: airflow
   entrypoint: ["/opt/airflow/scripts/entrypoint.sh"]
-  env_file:
-    - ../../.env
+  # Only what Airflow needs, by name - no env_file: ../../.env holds every stack's secrets.
+  # A name without a value (`JIRA_URL:`) is passed on from .env, and left out if it isn't set there.
   environment: &airflow-common-env
     # ═════════════════════════════════════════════════════════════════════════════
     # Core settings
@@ -47,10 +47,57 @@ x-airflow-common: &airflow-common
     PII_HASH_SALT: ${PII_HASH_SALT:-}
     # Code layout (see Readme): include/ is importable via /opt/airflow
     PYTHONPATH: /opt/airflow/plugins:/opt/airflow
-    # Connections come from include/configs/_shared/connections.yml - its ${VAR}s are read from the
-    # environment, which env_file (../../.env) fills. Add a connection there, not here.
+    # Connections come from include/configs/_shared/connections.yml.
     # Lookup order: this backend → AIRFLOW_CONN_* env vars → the metadata DB (UI-created connections).
     AIRFLOW__SECRETS__BACKEND: include.adapters.airflow_secrets.RegistrySecretsBackend
+    # ═════════════════════════════════════════════════════════════════════════════
+    # The ${VAR}s in connections.yml. A new connection = an entry there + its names here
+    # (AIRFLOW_DB_* is set in dev.yml / prod.yml)
+    # ═════════════════════════════════════════════════════════════════════════════
+    # Ports shared by several connections
+    MYSQL_DB_PORT:
+    POSTGRES_DB_PORT:
+    # local_mysql_test
+    LOCAL_MYSQL_DB_HOST:
+    LOCAL_MYSQL_DB_USERNAME:
+    LOCAL_MYSQL_DB_PASSWORD:
+    LOCAL_MYSQL_DB_NAME:
+    # sc_mysql_amtdb
+    MYSQL_AMT_DB_HOST:
+    MYSQL_AMT_DB_USER:
+    MYSQL_AMT_DB_PASSWORD:
+    MYSQL_AMT_DB_NAME:
+    # local_postgres
+    LOCAL_POSTGRES_DB_HOST:
+    LOCAL_POSTGRES_DB_USER:
+    LOCAL_POSTGRES_DB_PASSWORD:
+    LOCAL_POSTGRES_DB_NAME:
+    # sc_postgres_reporting_service
+    SC_REPORTING_SERVICE_PG_DB_HOST:
+    SC_REPORTING_SERVICE_PG_DB_USER:
+    SC_REPORTING_SERVICE_PG_DB_PASSWORD:
+    SC_REPORTING_SERVICE_PG_DB_NAME:
+    # sc_postgres_sunculture_ep
+    SC_EP_PG_DB_HOST:
+    SC_EP_PG_DB_USER:
+    SC_EP_PG_DB_PASSWORD:
+    SC_EP_PG_DB_NAME:
+    # sc_clickhouse_cloud
+    SC_CLICKHOUSE_CLOUD_HOST:
+    SC_CLICKHOUSE_CLOUD_PORT:
+    SC_CLICKHOUSE_CLOUD_USER:
+    SC_CLICKHOUSE_CLOUD_PASSWORD:
+    # sc_jira_api
+    JIRA_URL:
+    JIRA_EMAIL:
+    JIRA_API_TOKEN:
+    JIRA_PROJECT_KEYS:
+    # sc_ccs_api
+    CCS_CLIENT_ID:
+    CCS_CLIENT_SECRET:
+    CCS_TENANT:
+    # restcountries_api
+    RESTCOUNTRIES_API_KEY:
   volumes:
     - ./dags:/opt/airflow/dags
     - ./logs:/opt/airflow/logs
@@ -88,6 +135,13 @@ services:
     environment:
       <<: *airflow-common-env # YAML merge is shallow - re-merge the shared env, then add to it
       AIRFLOW_INIT_DB: "true" # This service creates/migrates the metadata DB; the others wait for it
+      # The admin user scripts/init.sh creates if missing
+      APACHE_AIRFLOW_ADMIN_USERNAME:
+      APACHE_AIRFLOW_ADMIN_PASSWORD:
+      APACHE_AIRFLOW_ADMIN_EMAIL:
+      APACHE_AIRFLOW_ADMIN_ROLE:
+      APACHE_AIRFLOW_FIRST_NAME:
+      APACHE_AIRFLOW_LAST_NAME:
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
       interval: 30s

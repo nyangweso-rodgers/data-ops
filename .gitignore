@@ -2,11 +2,10 @@
 #.vscode/
 
 # local env files
-.env*.local
-.env.example
 .env
-.env.dagster
-.env.prefect
+.env.*
+.env*.local
+!.env.example
 
 # mysql init scripts
 01-databases/mysql/init-scripts/init-mysql-users.sql

@@ -146,7 +146,7 @@ def resolve(spec: ConnectionSpec, environ: Mapping[str, str] = os.environ) -> Di
     if missing:
         raise ConnectionRegistryError(
             f"connection {spec.conn_id!r} needs {', '.join(missing)} - set it in .env "
-            f"(read by docker-compose: env_file)"
+            f"and list it in docker-compose-airflow.base.yml (environment)"
         )
     settings = SETTINGS[spec.conn_type]
     values = _substitute(spec.fields, environ)

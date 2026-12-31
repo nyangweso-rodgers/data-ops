@@ -2,11 +2,12 @@
 # Connections - every connection the pipelines use. Configs refer to them by conn_id.
 #
 # Format: include/loaders/connections.py. Values are ${VAR} / ${VAR:-default}, read from
-# the root .env (docker-compose passes it to every container: env_file). Secrets never
-# live here - a password must be a ${VAR}.
+# the root .env (docker-compose passes on the names listed in docker-compose-airflow.base.yml).
+# Secrets never live here - a password must be a ${VAR}.
 #
 # Served to Airflow by include/adapters/airflow_secrets.py (AIRFLOW__SECRETS__BACKEND),
-# so adding a connection = an entry here + its variables in .env. No compose change.
+# so adding a connection = an entry here + its variables in .env + their names in
+# docker-compose-airflow.base.yml (environment).
 #
 #   make connections    # every connection, who uses it, which variables are missing
 #
