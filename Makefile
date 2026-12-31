@@ -38,7 +38,7 @@ export ROOT_DIR
 include ports.env
 export COMPOSE_ENV_FILES := .env,ports.env
 
-.PHONY: help env-check ports py-sync py-lock py-lint \
+.PHONY: help env-check ports docker-volume-prune docker-image-prune docker-build-prune py-sync py-lock py-lint \
 		dagster-local-up-build dagster-local-up dagster-local-stop \
         dagster-local-down dagster-local-logs dagster-local-restart \
         dagster-prod-up dagster-prod-down dagster-prod-logs dagster-build \
@@ -309,11 +309,30 @@ help:
 	@echo "Ports:"
 	@echo "  make ports                  - List host ports (ports.env) and where they're published;"
 	@echo "                                fails on duplicates, hardcoded/defaulted or unregistered ports"
+	@echo ""
+	@echo "Docker cleanup (each asks before deleting):"
+	@echo "  make docker-volume-prune    - Delete unused unnamed volumes (named ones, e.g. postgres-data, are kept)"
+	@echo "  make docker-image-prune     - Delete untagged images left over from rebuilds"
+	@echo "  make docker-build-prune     - Delete unused build cache (the next builds are slower)"
 
 # Environment check
 # ──────────────────────────────────────────────────────────────
 ports:
 	@bash scripts/check_ports.sh
+
+# ──────────────────────────────────────────────────────────────
+# Docker cleanup - whole machine, not only this repo. Docker asks y/N itself.
+# Don't add -a to the volume one: it also deletes named volumes, so the data of every
+# stack whose containers are removed at that moment.
+# ──────────────────────────────────────────────────────────────
+docker-volume-prune:
+	@docker volume prune
+
+docker-image-prune:
+	@docker image prune
+
+docker-build-prune:
+	@docker builder prune
 
 # ──────────────────────────────────────────────────────────────
 # Python (uv)
