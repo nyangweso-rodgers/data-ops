@@ -30,7 +30,7 @@ services:
       - data-ops-network
 
   # ============================================================================
-  # GRAFANA - dashboards
+  # GRAFANA
   # ============================================================================
   grafana:
     build:
@@ -53,16 +53,29 @@ services:
       # docs/architecture.md, "Secret key".
       GF_SECURITY_SECRET_KEY: &grafana-secret-key ${GF_SECURITY_SECRET_KEY:?set in the env file}
       GF_SECRETS_MANAGER_ENCRYPTION_SECRET_KEY_V1_SECRET_KEY: *grafana-secret-key
+      # The company's warehouse, read by config/grafana/provisioning/datasources/datasources.yml
+      SC_CH_HOST: ${SC_CH_HOST:?set in the env file}
+      SC_CH_PORT: ${SC_CH_PORT:?set in the env file}
+      SC_CH_USER: ${SC_CH_USER:?set in the env file}
+      SC_CH_PASSWORD: ${SC_CH_PASSWORD:?set in the env file}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/overview.json
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/data-ops/overview.json
     volumes:
       - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./config/grafana/dashboards:/etc/grafana/dashboards:ro
-      - grafana-data:/var/lib/grafana # plugins and the search index
+      - grafana-data:/var/lib/grafana # the search index
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
+      test:
+        [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://localhost:3000/api/health",
+        ]
       start_period: 60s # the first start creates its tables
       interval: 10s
       timeout: 5s
@@ -87,7 +100,15 @@ services:
       - ./config/prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/healthy"]
+      test:
+        [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://localhost:9090/-/healthy",
+        ]
       start_period: 10s
       interval: 10s
       timeout: 5s
@@ -139,7 +160,13 @@ services:
       - /sys:/sys:ro
       - alloy-data:/var/lib/alloy/data
     healthcheck: # the image has bash, but no wget or curl
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/12345 && printf 'GET /-/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "exec 3<>/dev/tcp/localhost/12345 && printf 'GET /-/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3",
+        ]
       start_period: 10s
       interval: 10s
       timeout: 5s

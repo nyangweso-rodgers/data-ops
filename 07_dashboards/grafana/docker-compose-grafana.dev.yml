@@ -4,7 +4,7 @@
 # Prerequisites:
 #   - Set in ../../.env (compose refuses to start without them): GF_SECURITY_ADMIN_USER,
 #     GF_SECURITY_ADMIN_PASSWORD, GF_SECURITY_SECRET_KEY, LOCAL_POSTGRES_DB_*, POSTGRES_DB_PORT,
-#     LOCAL_MYSQL_DB_USERNAME, LOCAL_MYSQL_DB_PASSWORD
+#     LOCAL_MYSQL_DB_USERNAME, LOCAL_MYSQL_DB_PASSWORD, SC_CH_* (the company's ClickHouse Cloud)
 #   - Postgres running (01-databases/): Grafana keeps its own data there
 #   - The other services to monitor running: mysql (01-databases/), kafka (03_streaming/)
 #   - Network must exist: docker network create data-ops-network

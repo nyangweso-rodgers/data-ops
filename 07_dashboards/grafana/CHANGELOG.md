@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.3.0] - 2026-12-31
+
+**Contributors:** Rodgers Nyangweso
+
+## Added
+
+- **Warehouse dashboard for the company's ClickHouse Cloud,** in its own folder: usage, failures, heaviest queries, tables that stopped changing, and storage. It needs `SC_CH_HOST`, `SC_CH_PORT`, `SC_CH_USER` and `SC_CH_PASSWORD` in the env file.
+- **The data source is read-only:** ClickHouse refuses every change sent through it, whatever the login may do.
+- **`make grafana-check-warehouse`** also checks the warehouse queries. `make grafana-check` skips them, because they wake the warehouse.
+
+## Changed
+
+- **The Grafana image includes the ClickHouse plugin** (4.26.0), so run `make grafana-dev-up-build` once.
+- **Dashboards are in one folder per Grafana folder:** `config/grafana/dashboards/data-ops/` and `clickhouse-cloud/`.
+
 ## [1.2.0] - 2026-12-31
 
 **Contributors:** Rodgers Nyangweso

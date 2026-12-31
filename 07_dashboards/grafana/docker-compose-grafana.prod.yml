@@ -6,6 +6,8 @@
 #   - GF_SECURITY_SECRET_KEY: encrypts the passwords Grafana stores. Its own value, not dev's:
 #     openssl rand -hex 32. Keep a copy, and don't change it later
 #   - GRAFANA_ROOT_URL: the public https:// address of Grafana (login cookies need HTTPS)
+#   - SC_CH_HOST, SC_CH_PORT, SC_CH_USER, SC_CH_PASSWORD: the company's ClickHouse Cloud. Use a login that can
+#     only read (docs/architecture.md, "Warehouse")
 #   - RDS_HOSTNAME, RDS_PORT, RDS_USERNAME, RDS_PASSWORD: the Postgres to monitor
 #   - GRAFANA_RDS_DB_NAME: the database on the same RDS for Grafana's own data, created if missing
 #   - RDS_PASSWORD must be URL-safe: it is part of Grafana's database address

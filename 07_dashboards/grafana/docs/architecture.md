@@ -7,6 +7,7 @@ Monitoring stack: exporters read Postgres, MySQL and Kafka, Prometheus stores th
 - [Configuration](#configuration)
 - [Logs](#logs)
 - [Machine and containers](#machine-and-containers)
+- [Warehouse](#warehouse)
 - [Alerts](#alerts)
 - [Monitoring another service](#monitoring-another-service)
 - [Grafana's own data](#grafanas-own-data)
@@ -44,7 +45,7 @@ An exporter is a small translator: Prometheus can only read metrics over HTTP, s
 
 # Dashboards
 
-In the **Data Ops** folder. Overview is Grafana's home page.
+In the **Data Ops** folder. Overview is Grafana's home page. The company's warehouse has its own folder, **ClickHouse Cloud** (see [Warehouse](#warehouse)).
 
 | Dashboard | Answers                                                                                            |
 | --------- | -------------------------------------------------------------------------------------------------- |
@@ -65,7 +66,7 @@ Three panels to know:
 
 | Path                               | What                                     | After a change                    |
 | ---------------------------------- | ---------------------------------------- | --------------------------------- |
-| `config/grafana/dashboards/`       | One JSON file per dashboard              | Nothing: re-read every 30 seconds |
+| `config/grafana/dashboards/`       | One JSON file per dashboard, one folder per Grafana folder | Nothing: re-read every 30 seconds |
 | `config/grafana/provisioning/`     | Data sources, alert rules, dashboard path | `docker restart grafana`          |
 | `config/prometheus/prometheus.yml` | What to scrape, how often                | `docker restart prometheus`       |
 | `config/loki/loki.yml`             | Log storage and retention                | `docker restart loki`             |
@@ -100,6 +101,38 @@ Alloy has the usual collectors for this built in (node_exporter for the machine,
 - **Only running containers are listed.** One that stopped just disappears.
 - **Alloy can read every file on the machine** (`/` is mounted read-only, to measure the disks), on top of its control of Docker.
 - **On a Linux server,** restart Alloy after mounting a new disk; it doesn't see it until then.
+
+# Warehouse
+
+The **Warehouse** dashboard, in the ClickHouse Cloud folder, shows how the company's ClickHouse Cloud is used: who queries it, what fails, the heaviest queries, which tables stopped changing, and what takes up space. It reads ClickHouse's own `system` tables, never business rows.
+
+**It can't change anything.** The data source sends `readonly = 1` with every query. ClickHouse then refuses inserts, updates, deletes, `CREATE`, `ALTER`, `DROP` and `TRUNCATE`, and refuses to switch the setting off, even for an admin login. We tried each of them through Grafana on a throwaway server; without the setting, the same statements did change it. Two rules:
+
+- **Never remove `readonly` from `datasources.yml`,** and don't add a second ClickHouse data source without it.
+- **`KILL QUERY` is the exception:** someone who can write their own queries in Grafana could stop a running query, if the login is allowed to.
+
+A login that can only read is the better lock, because it doesn't depend on Grafana. For a ClickHouse admin to create:
+
+```sql
+CREATE USER grafana_monitoring IDENTIFIED BY '...' SETTINGS readonly = 1;
+GRANT SELECT ON system.* TO grafana_monitoring;
+GRANT REMOTE ON *.* TO grafana_monitoring; -- clusterAllReplicas()
+```
+
+Not tried yet. ClickHouse only lists tables a login has rights on, so it may also need `GRANT SHOW TABLES ON *.*` for the sizes, and Grafana's own `readonly` setting may have to go when the user already has it.
+
+**It costs money when open.** The warehouse sleeps when nobody uses it, and a query wakes it. So:
+
+- The dashboard loads once, when opened, and doesn't refresh by itself.
+- There are no alert rules on it: a check every minute would keep the warehouse awake.
+- `make grafana-check` skips it; `make grafana-check-warehouse` includes it.
+- A query stops after 60 seconds or 50 GB read. Opening the dashboard reads about 0.5 GB.
+
+**Reading it:**
+
+- **ClickHouse Cloud's own queries are left out** (users ending in `-internal`).
+- **"Last change" isn't always "last load":** ClickHouse's own clean-up of a table counts too, so the data can be older than shown.
+- **Names and emails of colleagues are shown.** Query text isn't, because it can hold customer details.
 
 # Alerts
 
@@ -170,7 +203,7 @@ MySQL only reports table sizes for databases the login can see.
 | Published ports          | all (Alloy on `127.0.0.1`)               | Grafana; Prometheus and Loki on `127.0.0.1` |
 | Restart                  | no (`kafka-exporter`: until Kafka is up) | always, with resource limits and log limits |
 
-Data is in the volumes `grafana-data` (plugins, search index), `prometheus-data`, `loki-data` and `alloy-data`. The admin password in `.env` only applies when Grafana's tables are first created.
+Data is in the volumes `grafana-data` (search index), `prometheus-data`, `loki-data` and `alloy-data`. The admin password in `.env` only applies when Grafana's tables are first created.
 
 # Open items
 

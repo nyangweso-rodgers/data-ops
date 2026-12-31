@@ -1,5 +1,5 @@
 # 07_dashboards/grafana/config/grafana/provisioning/dashboards/dashboards.yml
-# Loads config/grafana/dashboards/*.json and re-reads the files every 30 seconds.
+# One folder in Grafana per folder in config/grafana/dashboards/. Re-reads the files every 30 seconds.
 apiVersion: 1
 
 providers:
@@ -9,4 +9,12 @@ providers:
     updateIntervalSeconds: 30
     allowUiUpdates: false # the files are the source: change a panel in the UI, export its JSON, save it here
     options:
-      path: /etc/grafana/dashboards
+      path: /etc/grafana/dashboards/data-ops
+
+  - name: clickhouse-cloud
+    folder: ClickHouse Cloud
+    type: file
+    updateIntervalSeconds: 30
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards/clickhouse-cloud

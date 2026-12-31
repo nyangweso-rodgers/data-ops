@@ -19,7 +19,7 @@ include ../../ports.env
 GRAFANA_URL := http://localhost:$(GRAFANA_HOST_PORT)
 
 .PHONY: help dev-up-build dev-up dev-stop dev-down dev-logs dev-restart \
-        prod-up prod-down prod-logs build check
+        prod-up prod-down prod-logs build check check-warehouse
 
 # Default target
 help:
@@ -41,6 +41,7 @@ help:
 	@echo "Other:"
 	@echo "  make build          - Rebuild the images (no cache)"
 	@echo "  make check          - Check targets, data sources and every dashboard query"
+	@echo "  make check-warehouse - The same, plus the ClickHouse Cloud dashboards (wakes the warehouse)"
 
 # ──────────────────────────────────────────────────────────────
 # Development
@@ -97,4 +98,7 @@ check:
 		--grafana $(GRAFANA_URL) \
 		--prometheus http://localhost:$(PROMETHEUS_HOST_PORT) \
 		--loki http://localhost:$(LOKI_HOST_PORT) \
-		--env-file ../../.env
+		--env-file ../../.env $(CHECK_ARGS)
+
+check-warehouse:
+	@$(MAKE) --no-print-directory check CHECK_ARGS=--warehouse

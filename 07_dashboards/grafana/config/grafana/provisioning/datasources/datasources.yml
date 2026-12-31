@@ -17,3 +17,23 @@ datasources:
     type: loki
     url: http://loki:3100
     access: proxy
+
+  # The company's warehouse. Read-only: ClickHouse refuses every change sent with readonly = 1, and
+  # refuses to switch it off, whatever the login may do. Never remove that setting.
+  - name: ClickHouse Cloud
+    uid: clickhouse-cloud
+    type: grafana-clickhouse-datasource
+    access: proxy
+    editable: false
+    jsonData:
+      host: $SC_CH_HOST
+      port: $SC_CH_PORT
+      protocol: http
+      secure: true
+      username: $SC_CH_USER
+      customSettings:
+        - { setting: readonly, value: "1" }
+        - { setting: max_execution_time, value: "60" } # seconds
+        - { setting: max_bytes_to_read, value: "50000000000" } # 50 GB per query; a panel reads far less
+    secureJsonData:
+      password: $SC_CH_PASSWORD

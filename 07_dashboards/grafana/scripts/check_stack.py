@@ -4,7 +4,8 @@
     2. Prometheus reaches every target in config/prometheus/prometheus.yml
     3. Grafana loaded the alert rules and can evaluate them (not whether one is firing)
     4. every panel query in config/grafana/dashboards/ returns data, asked through Grafana, so
-       this also checks Grafana's login and its data sources
+       this also checks Grafana's login and its data sources. Those of the ClickHouse Cloud
+       dashboards only with --warehouse: they wake the company's warehouse, which costs money
 
 A query that returns nothing fails the check: the metric was renamed, or its service is stopped.
 Except in a panel that sets noValue ("None"): there, nothing is a normal answer (no errors logged).
@@ -32,7 +33,7 @@ def fetch(url: str, login: str | None = None, body: dict | None = None) -> str:
     if login:
         request.add_header("Authorization", "Basic " + base64.b64encode(login.encode()).decode())
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
+        with urllib.request.urlopen(request, timeout=70) as response:
             return response.read().decode()
     except urllib.error.HTTPError as error:
         raise RuntimeError(f"HTTP {error.code}: {error.read().decode()[:200].strip()}") from error
@@ -96,22 +97,28 @@ def check_alert_rules(url: str, login: str) -> list[str]:
     return problems
 
 
-def check_dashboards(url: str, login: str) -> list[str]:
+def check_dashboards(url: str, login: str, warehouse: bool) -> list[str]:
     problems = []
-    for file in sorted(DASHBOARDS.glob("*.json")):
+    for file in sorted(DASHBOARDS.glob("*/*.json")):
+        if file.parent.name == "clickhouse-cloud" and not warehouse:
+            print(f"skip  {file.name}: make grafana-check-warehouse")
+            continue
         dashboard = json.loads(file.read_text(encoding="utf-8"))
         # Without a filter, as when the dashboard is first opened
         variables = {v["name"]: v.get("allValue", v["query"]) for v in dashboard["templating"]["list"]}
+        # The dashboard's own period where 15 minutes can be empty
+        period = dashboard["time"] if file.parent.name == "clickhouse-cloud" else {"from": "now-15m", "to": "now"}
         found = 0
         for panel in dashboard["panels"]:
             for target in panel.get("targets", []):  # the alert list has none
-                expr = target["expr"]
+                language = "rawSql" if "rawSql" in target else "expr"
+                expr = target[language]
                 for name, value in variables.items():
                     expr = expr.replace(f"${name}", value)
-                query = {**target, "expr": expr, "intervalMs": 15000, "maxDataPoints": 500}
+                query = {**target, language: expr, "intervalMs": 15000, "maxDataPoints": 500}
                 try:
                     reply = json.loads(
-                        fetch(f"{url}/api/ds/query", login, {"from": "now-15m", "to": "now", "queries": [query]})
+                        fetch(f"{url}/api/ds/query", login, {**period, "queries": [query]})
                     )
                 except RuntimeError as error:
                     problems.append(f"{file.name}: {panel['title']}: {error}")
@@ -131,6 +138,7 @@ def main() -> None:
     parser.add_argument("--prometheus", required=True)
     parser.add_argument("--loki", required=True)
     parser.add_argument("--env-file", required=True, type=Path)
+    parser.add_argument("--warehouse", action="store_true", help="also query the company's ClickHouse Cloud")
     args = parser.parse_args()
     login = ":".join(setting(f"GF_SECURITY_ADMIN_{part}", args.env_file) for part in ("USER", "PASSWORD"))
 
@@ -138,7 +146,7 @@ def main() -> None:
         check_loki(args.loki)
         + check_targets(args.prometheus)
         + check_alert_rules(args.grafana, login)
-        + check_dashboards(args.grafana, login)
+        + check_dashboards(args.grafana, login, args.warehouse)
     )
     for problem in problems:
         print(f"FAIL  {problem}")
