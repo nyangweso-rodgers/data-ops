@@ -26,6 +26,7 @@ SOURCES: Dict[str, str] = {
     "quotes": "include.connectors.apis.quotes.extract:QuotesSource",
     "restcountries": "include.connectors.apis.restcountries.extract:RestCountriesSource",
     "s3": "include.connectors.s3.extract:S3Source",
+    "worldbank": "include.connectors.apis.worldbank.extract:WorldBankSource",
 }
 
 SINKS: Dict[str, str] = {

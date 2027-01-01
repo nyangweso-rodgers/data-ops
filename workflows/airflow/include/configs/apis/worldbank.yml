@@ -1,0 +1,56 @@
+# ============================================================================
+# World Bank Indicators API v2 - a test pipeline (public API, no key)
+# Contracts: schemas/apis/worldbank/. For APIs, a table's `name` is the stream.
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# World Bank → local Postgres (database local_postgres, schema world_bank)
+# ----------------------------------------------------------------------------
+etl_worldbank_api_to_postgres_local:
+  description: "Test pipeline: World Bank countries and development indicators into the local Postgres"
+
+  source:
+    connector: worldbank
+    conn_id: worldbank_api # Every conn_id is defined in _shared/connections.yml
+
+  destination:
+    connector: postgres
+    conn_id: local_postgres
+    database: local_postgres
+    schema: world_bank # created on the first run if missing
+
+  tables:
+    - name: countries
+      schema_path: apis/worldbank/countries.yml
+      destination_table: countries
+      frequency_tier: daily # the country list and income groups change about once a year
+      write_mode: upsert # on the table's primary_key: one row per country or aggregate
+      batch_size: 300 # rows per page and per write - the whole list (296) in one page
+      primary_key: [iso2_code] # = indicator_values.country_id
+      enabled: true # false = no task; when every table of a DAG is off, no DAG
+      destination_options:
+        partition_by: null # not partitioned (Postgres/MySQL tables aren't, yet)
+
+    - name: indicator_values
+      schema_path: apis/worldbank/indicator_values.yml
+      destination_table: indicator_values
+      frequency_tier: daily # World Development Indicators are republished a few times a year
+      write_mode: upsert # the API has no "changed since": every run re-reads `date` and upserts it
+      batch_size: 1000 # rows per page and per write
+      primary_key: [indicator_id, country_id, date]
+      enabled: true
+      source_options:
+        # Any id from GET /v2/indicator - add or remove freely (a new one backfills the `date` range)
+        indicators:
+          - SP.POP.TOTL # Population, total
+          - NY.GDP.MKTP.CD # GDP (current US$)
+          - NY.GDP.PCAP.CD # GDP per capita (current US$)
+          - SP.DYN.LE00.IN # Life expectancy at birth, total (years)
+          - FP.CPI.TOTL.ZG # Inflation, consumer prices (annual %)
+          - SL.UEM.TOTL.ZS # Unemployment, total (% of total labor force) (modeled ILO estimate)
+          - EN.GHG.CO2.PC.CE.AR5 # CO2 emissions excluding LULUCF per capita (t CO2e/capita)
+          - IT.NET.USER.ZS # Individuals using the Internet (% of population)
+          - EG.ELC.ACCS.ZS # Access to electricity (% of population)
+        date: "2000:2025" # the years re-read on every run, as the API takes them ("2023" or "2000:2025")
+      destination_options:
+        partition_by: null

@@ -148,6 +148,8 @@ SOURCE_OPTION_RULES = {
              "allowed": {"lookback_minutes", "project_keys"}},  # project_keys: or the connection's
     "quotes": {"required": {"count"}, "allowed": {"count"}},
     "restcountries": {"required": set(), "allowed": set()},  # Pages by batch_size; nothing else to set
+    "worldbank": {"required": set(), "by_stream": {"indicator_values": {"indicators", "date"}},
+                  "allowed": {"indicators", "date"}},
     "kafka": {"required": {"format", "start", "poll_timeout", "max_idle_polls"},
               # group_id: or the connection's group.id
               "allowed": {"format", "start", "poll_timeout", "max_idle_polls", "group_id"}},

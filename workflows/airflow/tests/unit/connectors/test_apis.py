@@ -1,6 +1,6 @@
 """include/connectors/apis/: JSON → rows by source_path, the stream ↔ contract endpoint check, and Jira paging."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -9,6 +9,9 @@ from include.connectors.apis.jira.client import ISSUES_PATH, SPRINTS_PATH
 from include.connectors.apis.jira.extract import JiraSource
 from include.connectors.apis.restcountries.client import COUNTRIES_PATH
 from include.connectors.apis.restcountries.extract import RestCountriesSource
+from include.connectors.apis.worldbank.client import COUNTRIES_PATH as WB_COUNTRIES_PATH
+from include.connectors.apis.worldbank.client import INDICATOR_VALUES_PATH as WB_VALUES_PATH
+from include.connectors.apis.worldbank.extract import WorldBankSource
 from include.connectors.base import ConnectorError, ConnectorValidationError, ConnParams, Endpoint, ReadRequest
 from include.models import SourceColumn
 
@@ -224,3 +227,108 @@ def test_restcountries_fetches_everything_and_passes_only_rows_past_the_watermar
 def test_restcountries_a_watermark_of_another_type_fails():
     with pytest.raises(ConnectorValidationError, match="can't compare .* with the saved watermark '2026'"):
         _countries_read("2026")
+
+
+# ----------------------------------------------------------------------------
+# World Bank (Indicators API v2)
+# ----------------------------------------------------------------------------
+
+class FakeWorldBank(WorldBankSource):
+    """Real source + client, with only the HTTP GET replaced by canned pages"""
+
+    def __init__(self, pages):
+        super().__init__(ConnParams(host="https://api.worldbank.org", extra=RC_TIMEOUTS))
+        self.pages, self.calls = list(pages), []
+        self.client.get = self._get
+
+    def _get(self, path, params=None):
+        self.calls.append((path, dict(params or {})))
+        return self.pages.pop(0)
+
+
+def _wb_page(records, page, pages, lastupdated="2026-12-16"):
+    return [{"page": page, "pages": pages, "per_page": 2, "total": 0, "lastupdated": lastupdated}, records]
+
+
+WB_VALUE_COLS = [
+    SourceColumn("indicator_id", "indicator_id", type="string", source_path="indicator.id"),
+    SourceColumn("country_id", "country_id", type="string", source_path="country.id"),
+    SourceColumn("date", "date", type="string"),
+    SourceColumn("value", "value", type="number"),
+]
+
+
+def _wb_value(indicator, country, value):
+    return {"indicator": {"id": indicator}, "country": {"id": country}, "date": "2023", "value": value}
+
+
+def _wb_values_request(indicators, date="2000:2025"):
+    return _request("indicator_values", WB_VALUE_COLS, WB_VALUES_PATH, batch_size=2,
+                    options={"indicators": indicators, "date": date})
+
+
+def test_worldbank_reads_each_indicator_page_by_page():
+    source = FakeWorldBank([
+        _wb_page([_wb_value("A", "KE", 1), _wb_value("A", "UG", None)], 1, 2),
+        _wb_page([_wb_value("A", "TZ", 3)], 2, 2),
+        _wb_page([_wb_value("B", "KE", 4.5)], 1, 1),
+    ])
+    rows = [(r["indicator_id"], r["country_id"], r["value"])
+            for batch in source.read(_wb_values_request(["A", "B"])) for r in batch]
+
+    assert rows == [("A", "KE", 1), ("A", "UG", None), ("A", "TZ", 3), ("B", "KE", 4.5)]
+    assert [(path, params["page"]) for path, params in source.calls] == [
+        ("/v2/country/all/indicator/A", 1), ("/v2/country/all/indicator/A", 2), ("/v2/country/all/indicator/B", 1)]
+    assert source.calls[0][1] == {"date": "2000:2025", "format": "json", "per_page": 2, "page": 1}
+
+
+def test_worldbank_stamps_each_value_with_its_pages_lastupdated():
+    """The records carry no update time - the page header's date is added as _page.lastupdated"""
+    cols = WB_VALUE_COLS + [SourceColumn("source_last_updated", "source_last_updated", type="date",
+                                         source_path="_page.lastupdated")]
+    source = FakeWorldBank([_wb_page([_wb_value("A", "KE", 1)], 1, 1, lastupdated="2026-12-16"),
+                            _wb_page([_wb_value("B", "KE", 2)], 1, 1, lastupdated="2026-07-01")])
+    request = _request("indicator_values", cols, WB_VALUES_PATH, options={"indicators": ["A", "B"], "date": "2023"})
+    dates = [(r["indicator_id"], r["source_last_updated"]) for batch in source.read(request) for r in batch]
+
+    assert dates == [("A", date(2026, 12, 16)), ("B", date(2026, 7, 1))]
+
+
+def test_worldbank_a_range_without_data_is_no_rows():
+    source = FakeWorldBank([[{"page": 0, "pages": 0, "per_page": 0, "total": 0}, None]])
+    assert list(source.read(_wb_values_request(["A"], date="2030"))) == []
+
+
+def test_worldbank_countries_need_no_options():
+    cols = [SourceColumn("iso2_code", "iso2_code", type="string", source_path="iso2Code"),
+            SourceColumn("latitude", "latitude", type="number")]
+    source = FakeWorldBank([_wb_page([{"iso2Code": "KE", "latitude": "-1.2"}, {"iso2Code": "XD", "latitude": ""}],
+                                     "1", "1")])
+    rows = [r for batch in source.read(_request("countries", cols, WB_COUNTRIES_PATH)) for r in batch]
+
+    assert rows == [{"iso2_code": "KE", "latitude": -1.2}, {"iso2_code": "XD", "latitude": None}]
+    assert source.calls == [("/v2/country", {"format": "json", "per_page": 100, "page": 1})]
+
+
+def test_worldbank_raises_the_apis_refusal():
+    """An unknown indicator still answers 200, with a message instead of data - a config problem"""
+    source = FakeWorldBank([[{"message": [{"id": "120", "key": "Invalid value", "value": "not valid"}]}]])
+    with pytest.raises(ConnectorValidationError, match="refused the request - Invalid value: not valid"):
+        list(source.read(_wb_values_request(["NOT.REAL"])))
+
+
+def test_worldbank_fails_when_no_record_carries_a_contract_path():
+    source = FakeWorldBank([_wb_page([{"indicator": {"id": "A"}, "country": {"id": "KE"}, "date": "2023"}], 1, 1)])
+    with pytest.raises(ConnectorValidationError, match="indicator_values: no record on the first page .* has value"):
+        list(source.read(_wb_values_request(["A"])))
+
+
+@pytest.mark.parametrize("options, message", [
+    ({"date": "2023"}, "source_options.indicators is required"),
+    ({"indicators": ["A"]}, "source_options.date is required"),
+    ({"indicators": "A", "date": "2023"}, "indicators must be a list of ids"),
+])
+def test_worldbank_indicator_values_need_indicators_and_date(options, message):
+    request = _request("indicator_values", WB_VALUE_COLS, WB_VALUES_PATH, options=options)
+    with pytest.raises(ConnectorValidationError, match=message):
+        list(FakeWorldBank([]).read(request))

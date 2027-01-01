@@ -182,3 +182,13 @@ connections:
     password: ${RESTCOUNTRIES_API_KEY} # free key: https://restcountries.com/sign-up
     connect_timeout: 10 # s - reaching the API
     read_timeout: 60 # s - waiting for one response
+
+  # --------------------------------------------------------------------------
+  # APIs - World Bank Indicators
+  # --------------------------------------------------------------------------
+  worldbank_api:
+    conn_type: http
+    description: World Bank Indicators API v2 - public, no key
+    host: https://api.worldbank.org
+    connect_timeout: 10 # s - reaching the API
+    read_timeout: 120 # s - waiting for one response (a 1,000-row page of every country can be slow)

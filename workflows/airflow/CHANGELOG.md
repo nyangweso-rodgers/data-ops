@@ -1,5 +1,33 @@
 # Changelog
 
+## [2.2.0] - 2027-01-01
+
+**Contributors:** Rodgers Nyangweso
+
+## Added
+
+- **World Bank pipeline** `etl_worldbank_api_to_postgres_local` (DAG `…__daily`), a test pipeline from the World Bank Indicators API v2 (public, no key) into the local Postgres, schema `world_bank`, which is created on the first run.
+  - `world_bank.countries`: every country and aggregate (296), with region, income level, lending type, capital and coordinates. Key `iso2_code`.
+  - `world_bank.indicator_values`: one row per indicator, country and year. Key `(indicator_id, country_id, date)`. The first load was 62,244 rows: 9 indicators (population, GDP, GDP per capita, life expectancy, inflation, unemployment, CO₂ per capita, internet use, access to electricity) for 2000-2025.
+- **`worldbank` source connector** (`include/connectors/apis/worldbank/`), with streams `countries` (`/v2/country`) and `indicator_values` (`/v2/country/all/indicator/<id>`).
+  - `indicator_values` needs `source_options.indicators` (a list of indicator ids) and `source_options.date` (`"2023"` or `"2000:2025"`, as the API takes it). It reads one indicator at a time, in pages of `batch_size`.
+  - A refused request (the API answers 200 with a message, e.g. for an unknown indicator) fails at once with `ConnectorValidationError`, naming the API's message.
+  - A contract path that no record on the first page carries fails the read, as with REST Countries.
+- **`source_last_updated`** on `indicator_values`: the date the World Bank last republished the indicator's source (the page header's `lastupdated`, e.g. 2026-12-16). No record carries an update time of its own. It is recorded for auditing, not used as a watermark.
+- The `worldbank_api` connection, the `worldbank_api` → Postgres type table, two contracts in `include/schemas/apis/worldbank/`, and 9 unit tests.
+
+## Changed
+
+- **No watermark for the World Bank.** The API has no "changed since" filter, so each run re-reads the configured `date` range and upserts it, in about 9 s.
+
+## Fixed
+
+- **`make trigger` printed no results on Airflow 3** and crashed after the run finished: `XComModel.get_many` builds a query rather than returning rows. The query now runs on a session.
+
+## Notes
+
+- **Joining with `public.countries`:** `indicator_values.country_iso3_code` matches `countries.alpha_3`, but both sides use `""` for some rows: the World Bank's income groups, and REST Countries' 8 entities without an ISO code. Exclude the aggregates (`world_bank.countries.region_id <> 'NA'`) so `'' = ''` doesn't pair them.
+
 ## [2.1.1] - 2026-12-31
 
 **Contributors:** Rodgers Nyangweso

@@ -1,0 +1,63 @@
+_meta:
+  version: "1.1"
+  created: "2027-01-01"
+  owner: "Rodgers Nyangweso"
+  description: >
+    World Bank Indicators API v2 - GET /v2/country/all/indicator/<id>: one object per
+    indicator, country (or aggregate) and year. The indicators and years come from the
+    pipeline's source_options (indicators, date). One row per (indicator_id, country_id, date):
+    checked on 17,556 rows of NY.GDP.MKTP.CD, 1960-2025. countryiso3code can't be in the key:
+    the income-group aggregates send it as "". value is null for a year without a figure.
+    No record carries an update time: source_last_updated is the page header's lastupdated,
+    the date the World Bank last republished the indicator's source (e.g. World Development
+    Indicators), the same for every row of that indicator.
+
+# Types (worldbank_api): string | integer | number (decimal) | date (YYYY-MM-DD)
+source:
+  type: worldbank_api
+  endpoint: "/v2/country/all/indicator/{indicator}"
+  table: "indicator_values"
+  primary_key: [indicator_id, country_id, date]
+
+  columns:
+    indicator_id:
+      source_path: indicator.id # e.g. SP.POP.TOTL
+      type: string
+      nullable: false
+
+    indicator_name:
+      source_path: indicator.value # e.g. "Population, total"
+      type: string
+
+    country_id:
+      source_path: country.id # 2-letter code = countries.iso2_code, e.g. KE; XD for High income
+      type: string
+      nullable: false
+
+    country_name:
+      source_path: country.value
+      type: string
+
+    country_iso3_code:
+      source_path: countryiso3code # e.g. KEN - matches public.countries.alpha_3; "" for income groups
+      type: string
+
+    date:
+      type: string # the period as sent - a year ("2023") for annual indicators
+      nullable: false
+
+    value:
+      type: number # null when the year has no figure
+
+    unit:
+      type: string
+
+    obs_status:
+      type: string # observation status; "" on the indicators checked
+
+    decimal:
+      type: integer # decimals the World Bank shows the value with
+
+    source_last_updated:
+      source_path: _page.lastupdated # the page header's date, added to each record by the connector
+      type: date # e.g. 2026-12-16 - when the indicator's source was last republished; not a watermark

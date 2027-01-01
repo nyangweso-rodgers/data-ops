@@ -1,0 +1,73 @@
+_meta:
+  version: "1.0"
+  created: "2027-01-01"
+  owner: "Rodgers Nyangweso"
+  description: >
+    World Bank Indicators API v2 - GET /v2/country: every country and aggregate (296 on
+    2027-01-01), one object each. 79 are aggregates (regions, income groups, "World"): their
+    region is "Aggregates" and they have no capital or coordinates. A public API with no key.
+    iso2_code is what the indicator_values contract calls country_id, so the two join on it.
+
+# Types (worldbank_api): string | integer | number (decimal)
+source:
+  type: worldbank_api
+  endpoint: "/v2/country"
+  table: "countries"
+  primary_key: [iso2_code]
+
+  columns:
+    iso2_code:
+      source_path: iso2Code # e.g. KE; aggregates have World Bank codes (XD = High income, 1W = World)
+      type: string
+      nullable: false
+
+    iso3_code:
+      source_path: id # the API's id - ISO 3166-1 alpha-3 for countries (KEN), a World Bank code for aggregates
+      type: string
+      nullable: false
+
+    name:
+      type: string
+      nullable: false
+
+    region_id:
+      source_path: region.id # NA for aggregates
+      type: string
+
+    region_name:
+      source_path: region.value # sent with a trailing space on some, e.g. "Sub-Saharan Africa " - kept as sent
+      type: string
+
+    admin_region_id:
+      source_path: adminregion.id # the developing-country region; "" for high income and aggregates
+      type: string
+
+    admin_region_name:
+      source_path: adminregion.value
+      type: string
+
+    income_level_id:
+      source_path: incomeLevel.id # HIC, UMC, LMC, LIC; NA for aggregates
+      type: string
+
+    income_level_name:
+      source_path: incomeLevel.value
+      type: string
+
+    lending_type_id:
+      source_path: lendingType.id # IBD (IBRD), IDB (Blend), IDX (IDA), LNX (not classified)
+      type: string
+
+    lending_type_name:
+      source_path: lendingType.value
+      type: string
+
+    capital_city:
+      source_path: capitalCity # "" for aggregates
+      type: string
+
+    longitude:
+      type: number # sent as a string, e.g. "36.8126"; "" (no coordinates) loads as null
+
+    latitude:
+      type: number

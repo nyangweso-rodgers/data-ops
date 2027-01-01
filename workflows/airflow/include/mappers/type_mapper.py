@@ -597,6 +597,21 @@ RESTCOUNTRIES_API_TO_POSTGRES: Dict[str, Entry] = {
     "string_list": "text[]",
 }
 
+# World Bank Indicators API v2: values are JSON numbers (some sent as strings, e.g. latitude)
+WORLDBANK_API_TO_POSTGRES: Dict[str, Entry] = {
+    # Integer types
+    "integer": "integer",  # decimal - a digit count
+
+    # Floating-point types
+    "number": "double precision",  # indicator values (GDP in US$ reaches 1e14), coordinates
+
+    # String types
+    "string": "text",
+
+    # Date/Time types
+    "date": "date",  # source_last_updated - the page header's lastupdated, YYYY-MM-DD
+}
+
 # ============================================================================
 # Registry - (contract source.type, sink connector) → table
 # ============================================================================
@@ -614,6 +629,7 @@ TYPE_MAPS: Dict[Tuple[str, str], Dict[str, Entry]] = {
     ("quotes_api", "clickhouse"): QUOTES_API_TO_CLICKHOUSE,
     ("quotes_api", "mysql"): QUOTES_API_TO_MYSQL,
     ("restcountries_api", "postgres"): RESTCOUNTRIES_API_TO_POSTGRES,
+    ("worldbank_api", "postgres"): WORLDBANK_API_TO_POSTGRES,
 }
 
 SOURCES = sorted({source for source, _ in TYPE_MAPS})
@@ -642,6 +658,7 @@ STRING_TYPES: Dict[str, Set[str]] = {
     "ccs_api": {"string"},
     "quotes_api": {"string"},
     "restcountries_api": {"string"},
+    "worldbank_api": {"string"},
 }
 # String types whose parameter is a length: varchar(255) → 255
 LENGTH_TYPES: Dict[str, Set[str]] = {
@@ -651,6 +668,7 @@ LENGTH_TYPES: Dict[str, Set[str]] = {
     "ccs_api": set(),
     "quotes_api": set(),
     "restcountries_api": set(),
+    "worldbank_api": set(),
 }
 
 

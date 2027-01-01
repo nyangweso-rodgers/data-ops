@@ -72,9 +72,9 @@ def _result(ti) -> str:
     from airflow.models.xcom import XComModel
     from airflow.utils.session import create_session
 
-    with create_session() as session:
-        row = XComModel.get_many(run_id=ti.run_id, dag_ids=ti.dag_id, task_ids=ti.task_id, key="return_value",
-                                 session=session).first()
+    query = XComModel.get_many(run_id=ti.run_id, dag_ids=ti.dag_id, task_ids=ti.task_id, key="return_value")
+    with create_session() as session:  # get_many builds the SELECT; the session runs it
+        row = session.scalars(query.limit(1)).first()
         value = XComModel.deserialize_value(row) if row is not None else None
     if not isinstance(value, dict):
         return ""
