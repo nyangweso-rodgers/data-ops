@@ -279,7 +279,7 @@ which keeps local logs bounded. See `docs/architecture.md`.
 | `etl_quotes_api_to_postgres_local__daily_30mins` | Quotable → local Postgres `quotes_test.quotes` (test) | every 30 min |
 | `etl_quotes_api_to_mysql_local__daily_30mins` | Quotable → local MySQL `quotes_test` (test) | every 30 min |
 | `etl_restcountries_api_to_postgres_local__daily` | REST Countries → local Postgres `public.countries` (test; needs `RESTCOUNTRIES_API_KEY`) | daily 23:30 EAT |
-| `etl_worldbank_api_to_postgres_local__daily` | World Bank countries and 9 development indicators (2000-2025) → local Postgres `world_bank` (test) | daily 23:30 EAT |
+| `etl_worldbank_api_to_postgres_local__daily` | World Bank countries and 9 development indicators (1960-2025) → local Postgres `world_bank` (test) | daily 23:30 EAT |
 
 # Integrating dbt with Airflow
 

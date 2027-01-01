@@ -51,6 +51,6 @@ etl_worldbank_api_to_postgres_local:
           - EN.GHG.CO2.PC.CE.AR5 # CO2 emissions excluding LULUCF per capita (t CO2e/capita)
           - IT.NET.USER.ZS # Individuals using the Internet (% of population)
           - EG.ELC.ACCS.ZS # Access to electricity (% of population)
-        date: "2000:2025" # the years re-read on every run, as the API takes them ("2023" or "2000:2025")
+        date: "1960:2025" # the years re-read on every run, as the API takes them ("2023" or "2000:2025")
       destination_options:
         partition_by: null
