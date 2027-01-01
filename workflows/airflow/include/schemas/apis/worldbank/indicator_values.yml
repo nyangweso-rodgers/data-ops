@@ -12,7 +12,7 @@ _meta:
     the date the World Bank last republished the indicator's source (e.g. World Development
     Indicators), the same for every row of that indicator.
 
-# Types (worldbank_api): string | integer | number (decimal) | date (YYYY-MM-DD)
+# Types (worldbank_api): string | integer | number (decimal) | date (YYYY-MM-DD) | json (kept whole)
 source:
   type: worldbank_api
   endpoint: "/v2/country/all/indicator/{indicator}"

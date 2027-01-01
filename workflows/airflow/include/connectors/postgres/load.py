@@ -92,6 +92,7 @@ class PostgresSink(SinkConnector):
         self._db = None
         self._mode: Optional[WriteMode] = None
         self._columns: List[str] = []
+        self._json_columns: set = set()  # json/jsonb targets: dicts and lists are sent as JSON
         self._sync_at_column: Optional[str] = None  # The runner's _sync_at
         self._schema_name: Optional[str] = None  # None = the session's search_path
         self._table = ""
@@ -109,6 +110,7 @@ class PostgresSink(SinkConnector):
         self._db = connect(self.conn, database, endpoint.schema)
         self._mode = mode
         self._columns = [c.name for c in schema.target_columns]
+        self._json_columns = {c.name for c in schema.target_columns if c.type in ("json", "jsonb")}
         self._sync_at_column = next((c.name for c in schema.target_columns if c.auto_generated), None)
         self._schema_name, self._table = endpoint.schema, endpoint.table
         self._target = qualified(self._schema_name, self._table)
@@ -223,9 +225,11 @@ class PostgresSink(SinkConnector):
     def write(self, rows: List[Row]) -> int:
         if not rows:
             return 0
-        from psycopg2.extras import execute_values
+        from psycopg2.extras import Json, execute_values
 
-        values = [tuple(row.get(c) for c in self._columns) for row in rows]
+        json_columns = self._json_columns
+        values = [tuple(Json(row[c]) if c in json_columns and isinstance(row.get(c), (dict, list)) else row.get(c)
+                        for c in self._columns) for row in rows]
         with self._db.cursor() as cur:
             execute_values(cur, self._insert_sql, values, page_size=1000)
         self._db.commit()  # Per batch - a failed run resumes from the saved watermark

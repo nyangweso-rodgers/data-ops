@@ -34,7 +34,7 @@ contract type name means (`integer`, `epoch_seconds`, `flag`...) is shared, in
 | ccs        | ✓ | | | | – / – / stream (`calls`) |
 | quotes     | ✓ | | | | – / – / stream (`random`) - Quotable, the test pipeline |
 | restcountries | ✓ | | | | – / – / stream (`countries`) - REST Countries v5, limit/offset pages of `batch_size` |
-| worldbank  | ✓ | | | | – / – / stream (`countries`, `indicator_values`) - World Bank Indicators v2, pages of `batch_size` |
+| worldbank  | ✓ | | | | – / – / stream (`countries`, `indicators`, `sources`, `topics`, `regions`, `income_levels`, `lending_types`, `indicator_values`) - World Bank Indicators v2, pages of `batch_size` |
 
 `include/loaders/config.py` rejects unsupported modes and bad `destination_options` when the DAGs
 are parsed, so a bad config fails at load time, not mid-run. A table's shape is stated on each
@@ -238,7 +238,8 @@ as set.
   watermark, UTC `YYYY-MM-DD HH:MM:SS`).
 - **quotes**: **`count`** (quotes per run, 1-50).
 - **restcountries**: none - `batch_size` is the page size (1-100 on the free plan).
-- **worldbank**: none on `countries`; **`indicators`** (a list of indicator ids) and **`date`**
+- **worldbank**: none on the lists (`countries`, `indicators`, `sources`, `topics`, `regions`,
+  `income_levels`, `lending_types`); **`indicators`** (a list of indicator ids) and **`date`**
   (`"2023"` or `"2000:2025"`, as the API takes it) on `indicator_values`. `batch_size` is the page size.
 
 ## Adding a connector

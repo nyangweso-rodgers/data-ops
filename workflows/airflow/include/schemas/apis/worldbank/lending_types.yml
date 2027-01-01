@@ -1,0 +1,26 @@
+_meta:
+  version: "1.0"
+  created: "2027-01-01"
+  owner: "Rodgers Nyangweso"
+  description: >
+    World Bank Indicators API v2 - GET /v2/lendingtype: lending types (4).
+
+# Types (worldbank_api): string | integer | number (decimal) | date (YYYY-MM-DD) | json (kept whole)
+source:
+  type: worldbank_api
+  endpoint: "/v2/lendingtype"
+  table: "lending_types"
+  primary_key: [id]
+
+  columns:
+    id:
+      type: string # = countries. IBD = IBRD, IDB = Blend, IDX = IDA, LNX = not classified
+      nullable: false
+
+    iso2_code:
+      source_path: iso2code # the group's aggregate row in indicator_values.country_id, e.g. lending_type_id:XF = IBRD
+      type: string
+
+    name:
+      source_path: value
+      type: string

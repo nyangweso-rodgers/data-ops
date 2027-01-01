@@ -21,6 +21,13 @@ from include.connectors.apis.client import ApiClient
 from include.connectors.base import ConnectorValidationError
 
 COUNTRIES_PATH = "/v2/country"
+# The catalogue: the lists the data is described by - each read whole, no options
+INDICATORS_PATH = "/v2/indicator"
+SOURCES_PATH = "/v2/source"
+TOPICS_PATH = "/v2/topic"
+REGIONS_PATH = "/v2/region"
+INCOME_LEVELS_PATH = "/v2/incomelevel"
+LENDING_TYPES_PATH = "/v2/lendingtype"
 INDICATOR_VALUES_PATH = "/v2/country/all/indicator/{indicator}"  # one indicator per request, every country
 
 

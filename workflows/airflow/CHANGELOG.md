@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.3.0] - 2027-01-01
+
+**Contributors:** Rodgers Nyangweso
+
+## Added
+
+- **The World Bank catalogue**: six new streams and tables in `world_bank`, read whole on every run and upserted, with no options. Together with `countries` and `indicator_values`, the pipeline covers every endpoint of the Indicators API.
+  - `indicators` (`/v2/indicator`): 29,533 indicator definitions, with name, unit, definition, source, producer and topics. Key `(id, source_id)`: 43 ids sit in two sources. `topics` is a jsonb list of `{id, value}`.
+  - `sources` (`/v2/source`): the 71 databases, each with `last_updated`, the date it was last republished.
+  - `topics` (`/v2/topic`, 21), `regions` (`/v2/region`, 44, key `code`, since 37 have no `id`), `income_levels` (`/v2/incomelevel`, 7) and `lending_types` (`/v2/lendingtype`, 4).
+- **`json` on the World Bank → Postgres type table** (`jsonb`), and contracts for the six streams in `include/schemas/apis/worldbank/`.
+
+## Changed
+
+- **The World Bank DAG runs 8 tasks** and takes about a minute.
+- **`indicators` is read in one page** (`batch_size: 30000`). The API's last page repeats records from the page before: its total says 29,544, while 29,533 are unique. The pipeline doesn't de-duplicate, so a paged read would fail the end-of-run key count. If the catalogue outgrows the page size, the count check fails rather than loading copies.
+
+## Fixed
+
+- **The Postgres sink writes `json`/`jsonb` columns.** A list or dict bound for one is sent as psycopg2's `Json`; psycopg2 couldn't adapt a dict. No contract had used `json` with Postgres before.
+
 ## [2.2.1] - 2027-01-01
 
 **Contributors:** Rodgers Nyangweso

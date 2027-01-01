@@ -609,7 +609,10 @@ WORLDBANK_API_TO_POSTGRES: Dict[str, Entry] = {
     "string": "text",
 
     # Date/Time types
-    "date": "date",  # source_last_updated - the page header's lastupdated, YYYY-MM-DD
+    "date": "date",  # source_last_updated, sources.last_updated - YYYY-MM-DD
+
+    # Other types
+    "json": "jsonb",  # indicators.topics - a list of {id, value}, kept whole
 }
 
 # ============================================================================

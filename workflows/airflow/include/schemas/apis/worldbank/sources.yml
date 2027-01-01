@@ -1,0 +1,47 @@
+_meta:
+  version: "1.0"
+  created: "2027-01-01"
+  owner: "Rodgers Nyangweso"
+  description: >
+    World Bank Indicators API v2 - GET /v2/source: the databases the indicators come from
+    (71 on 2027-01-01), e.g. 2 = World Development Indicators, each with the date it was last
+    republished.
+
+# Types (worldbank_api): string | integer | number (decimal) | date (YYYY-MM-DD) | json (kept whole)
+source:
+  type: worldbank_api
+  endpoint: "/v2/source"
+  table: "sources"
+  primary_key: [id]
+
+  columns:
+    id:
+      type: string # = indicators.source_id
+      nullable: false
+
+    code:
+      type: string # e.g. WDI
+
+    name:
+      type: string
+
+    description:
+      type: string
+
+    url:
+      type: string
+
+    data_availability:
+      source_path: dataavailability # Y / N
+      type: string
+
+    metadata_availability:
+      source_path: metadataavailability # Y / N
+      type: string
+
+    concepts:
+      type: integer # dimensions the source's data has (sent as a string, e.g. "3")
+
+    last_updated:
+      source_path: lastupdated # when the World Bank last republished the source
+      type: date

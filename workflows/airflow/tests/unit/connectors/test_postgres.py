@@ -352,3 +352,26 @@ def test_sinks_without_a_table_refuse_to_drop():
 
     with pytest.raises(ConnectorError, match="KafkaSink has no table to drop"):
         KafkaSink(ConnParams()).drop_table(Endpoint(None, None, "topic"), dry_run=True)
+
+
+def test_json_columns_are_sent_as_json(monkeypatch):
+    """psycopg2 can't adapt a dict - lists and dicts bound for json/jsonb go as psycopg2's Json"""
+    extras = pytest.importorskip("psycopg2.extras")
+    sent = []
+    monkeypatch.setattr(extras, "execute_values", lambda cur, sql, values, page_size: sent.extend(values))
+
+    class Cursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    sink = load.PostgresSink(ConnParams())
+    sink._db = types.SimpleNamespace(cursor=Cursor, commit=lambda: None)
+    sink._columns, sink._json_columns = ["id", "topics", "note"], {"topics"}
+    sink.write([{"id": "1", "topics": [{"id": "8"}], "note": "x"}, {"id": "2", "topics": None, "note": None}])
+
+    (_, topics, note), second = sent
+    assert isinstance(topics, extras.Json) and topics.adapted == [{"id": "8"}] and note == "x"
+    assert second == ("2", None, None)

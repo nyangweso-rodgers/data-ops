@@ -31,6 +31,73 @@ etl_worldbank_api_to_postgres_local:
       destination_options:
         partition_by: null # not partitioned (Postgres/MySQL tables aren't, yet)
 
+    # The catalogue: every list the data is described by, read whole each run and upserted
+    - name: indicators
+      schema_path: apis/worldbank/indicators.yml
+      destination_table: indicators
+      frequency_tier: daily
+      write_mode: upsert
+      batch_size: 30000 # ONE page: the API's last page repeats records from the page before (29,533 on 2027-01-01)
+      primary_key: [id, source_id] # 43 ids sit in two sources
+      enabled: true
+      destination_options:
+        partition_by: null
+
+    - name: sources
+      schema_path: apis/worldbank/sources.yml
+      destination_table: sources
+      frequency_tier: daily
+      write_mode: upsert
+      batch_size: 100 # 71 sources, one page
+      primary_key: [id]
+      enabled: true
+      destination_options:
+        partition_by: null
+
+    - name: topics
+      schema_path: apis/worldbank/topics.yml
+      destination_table: topics
+      frequency_tier: daily
+      write_mode: upsert
+      batch_size: 100 # 21 topics, one page
+      primary_key: [id]
+      enabled: true
+      destination_options:
+        partition_by: null
+
+    - name: regions
+      schema_path: apis/worldbank/regions.yml
+      destination_table: regions
+      frequency_tier: daily
+      write_mode: upsert
+      batch_size: 100 # 44 regions, one page
+      primary_key: [code] # 37 of 44 have no id
+      enabled: true
+      destination_options:
+        partition_by: null
+
+    - name: income_levels
+      schema_path: apis/worldbank/income_levels.yml
+      destination_table: income_levels
+      frequency_tier: daily
+      write_mode: upsert
+      batch_size: 100 # 7 groups, one page
+      primary_key: [id]
+      enabled: true
+      destination_options:
+        partition_by: null
+
+    - name: lending_types
+      schema_path: apis/worldbank/lending_types.yml
+      destination_table: lending_types
+      frequency_tier: daily
+      write_mode: upsert
+      batch_size: 100 # 4 types, one page
+      primary_key: [id]
+      enabled: true
+      destination_options:
+        partition_by: null
+
     - name: indicator_values
       schema_path: apis/worldbank/indicator_values.yml
       destination_table: indicator_values

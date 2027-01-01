@@ -332,3 +332,13 @@ def test_worldbank_indicator_values_need_indicators_and_date(options, message):
     request = _request("indicator_values", WB_VALUE_COLS, WB_VALUES_PATH, options=options)
     with pytest.raises(ConnectorValidationError, match=message):
         list(FakeWorldBank([]).read(request))
+
+
+@pytest.mark.parametrize("stream, path", sorted(WorldBankSource.LISTS.items()))
+def test_worldbank_lists_are_read_whole_from_their_path(stream, path):
+    cols = [SourceColumn("id", "id", type="string")]
+    source = FakeWorldBank([_wb_page([{"id": "1"}, {"id": "2"}], 1, 2), _wb_page([{"id": "3"}], 2, 2)])
+    rows = [r["id"] for batch in source.read(_request(stream, cols, path, batch_size=2)) for r in batch]
+
+    assert rows == ["1", "2", "3"]
+    assert [(p, params["page"]) for p, params in source.calls] == [(path, 1), (path, 2)]

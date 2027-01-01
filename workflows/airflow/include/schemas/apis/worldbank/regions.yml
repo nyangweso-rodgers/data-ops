@@ -1,0 +1,29 @@
+_meta:
+  version: "1.0"
+  created: "2027-01-01"
+  owner: "Rodgers Nyangweso"
+  description: >
+    World Bank Indicators API v2 - GET /v2/region: regions and groupings (44), e.g. SSF =
+    Sub-Saharan Africa. 37 have no id, so the key is code.
+
+# Types (worldbank_api): string | integer | number (decimal) | date (YYYY-MM-DD) | json (kept whole)
+source:
+  type: worldbank_api
+  endpoint: "/v2/region"
+  table: "regions"
+  primary_key: [code]
+
+  columns:
+    code:
+      type: string # e.g. SSF = countries.region_id
+      nullable: false
+
+    iso2_code:
+      source_path: iso2code # e.g. ZG = indicator_values.country_id of the region's aggregate row
+      type: string
+
+    id:
+      type: string # "" for 37 of 44
+
+    name:
+      type: string

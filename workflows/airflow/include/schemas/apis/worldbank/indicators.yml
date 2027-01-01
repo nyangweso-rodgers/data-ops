@@ -1,0 +1,48 @@
+_meta:
+  version: "1.0"
+  created: "2027-01-01"
+  owner: "Rodgers Nyangweso"
+  description: >
+    World Bank Indicators API v2 - GET /v2/indicator: every indicator in every source
+    (29,533 on 2027-01-01) - name, unit, definition, source and topics. An id can sit in more
+    than one source (43 do, as separate records), so the key is (id, source_id). Read in one
+    page: the API's last page repeats 11 records from the page before, and its total (29,544)
+    counts them.
+
+# Types (worldbank_api): string | integer | number (decimal) | date (YYYY-MM-DD) | json (kept whole)
+source:
+  type: worldbank_api
+  endpoint: "/v2/indicator"
+  table: "indicators"
+  primary_key: [id, source_id]
+
+  columns:
+    id:
+      type: string # e.g. SP.POP.TOTL = indicator_values.indicator_id
+      nullable: false
+
+    name:
+      type: string
+
+    unit:
+      type: string # mostly "" - the unit is usually in the name, e.g. "(current US$)"
+
+    source_id:
+      source_path: source.id # = sources.id, e.g. 2 (World Development Indicators)
+      type: string
+      nullable: false
+
+    source_name:
+      source_path: source.value
+      type: string
+
+    source_note:
+      source_path: sourceNote # the definition
+      type: string
+
+    source_organization:
+      source_path: sourceOrganization # who produces the figures
+      type: string
+
+    topics:
+      type: json # [{"id": "8", "value": "Health "}, ...] - [] for most; ids = topics.id

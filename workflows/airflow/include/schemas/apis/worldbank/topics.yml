@@ -1,0 +1,27 @@
+_meta:
+  version: "1.0"
+  created: "2027-01-01"
+  owner: "Rodgers Nyangweso"
+  description: >
+    World Bank Indicators API v2 - GET /v2/topic: the 21 themes indicators are filed under
+    (Health, Education, Climate Change, ...). indicators.topics holds these ids.
+
+# Types (worldbank_api): string | integer | number (decimal) | date (YYYY-MM-DD) | json (kept whole)
+source:
+  type: worldbank_api
+  endpoint: "/v2/topic"
+  table: "topics"
+  primary_key: [id]
+
+  columns:
+    id:
+      type: string
+      nullable: false
+
+    name:
+      source_path: value
+      type: string
+
+    source_note:
+      source_path: sourceNote # what the theme covers
+      type: string

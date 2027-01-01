@@ -1,0 +1,26 @@
+_meta:
+  version: "1.0"
+  created: "2027-01-01"
+  owner: "Rodgers Nyangweso"
+  description: >
+    World Bank Indicators API v2 - GET /v2/incomelevel: income groups (7), e.g. LMC = Lower middle income.
+
+# Types (worldbank_api): string | integer | number (decimal) | date (YYYY-MM-DD) | json (kept whole)
+source:
+  type: worldbank_api
+  endpoint: "/v2/incomelevel"
+  table: "income_levels"
+  primary_key: [id]
+
+  columns:
+    id:
+      type: string # = countries.income_level_id
+      nullable: false
+
+    iso2_code:
+      source_path: iso2code # the group's aggregate row in indicator_values.country_id, e.g. XN = Lower middle income
+      type: string
+
+    name:
+      source_path: value
+      type: string

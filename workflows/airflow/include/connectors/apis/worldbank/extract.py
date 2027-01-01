@@ -4,6 +4,14 @@ World Bank source (Indicators API v2). Streams (the config's table `name`):
 
     countries         - GET /v2/country: every country and aggregate (~296), with region,
                         income level and lending type. Nothing to set.
+    indicators        - GET /v2/indicator: every indicator (~29,500) - name, unit, definition,
+                        source and topics. Nothing to set. Read it in ONE page (batch_size above
+                        the total): the API's last page repeats records from the page before.
+    sources           - GET /v2/source: the databases (~71), each with its lastupdated date
+    topics            - GET /v2/topic: the themes (21)
+    regions           - GET /v2/region: regions and groupings (44)
+    income_levels     - GET /v2/incomelevel: income groups (7)
+    lending_types     - GET /v2/lendingtype: IBRD, IDA, Blend, not classified (4)
     indicator_values  - GET /v2/country/all/indicator/<id>: one row per indicator, country
                         (or aggregate) and year. source_options:
                           indicators - the indicator ids to read, e.g. [SP.POP.TOTL, NY.GDP.MKTP.CD]
@@ -25,7 +33,17 @@ import logging
 from typing import Any, Dict, Iterator, List
 
 from include.connectors.apis.extract import ApiSource
-from include.connectors.apis.worldbank.client import COUNTRIES_PATH, INDICATOR_VALUES_PATH, WorldBankClient
+from include.connectors.apis.worldbank.client import (
+    COUNTRIES_PATH,
+    INCOME_LEVELS_PATH,
+    INDICATOR_VALUES_PATH,
+    INDICATORS_PATH,
+    LENDING_TYPES_PATH,
+    REGIONS_PATH,
+    SOURCES_PATH,
+    TOPICS_PATH,
+    WorldBankClient,
+)
 from include.connectors.base import ConnectorValidationError, ReadRequest
 
 logger = logging.getLogger(__name__)
@@ -34,7 +52,17 @@ logger = logging.getLogger(__name__)
 class WorldBankSource(ApiSource):
     client_class = WorldBankClient
     client: WorldBankClient
-    STREAMS = {"countries": COUNTRIES_PATH, "indicator_values": INDICATOR_VALUES_PATH}
+    # Streams read whole from one path, no options
+    LISTS = {
+        "countries": COUNTRIES_PATH,
+        "indicators": INDICATORS_PATH,
+        "sources": SOURCES_PATH,
+        "topics": TOPICS_PATH,
+        "regions": REGIONS_PATH,
+        "income_levels": INCOME_LEVELS_PATH,
+        "lending_types": LENDING_TYPES_PATH,
+    }
+    STREAMS = {**LISTS, "indicator_values": INDICATOR_VALUES_PATH}
 
     def fetch(self, request: ReadRequest) -> Iterator[List[Dict[str, Any]]]:
         paths = [col.source_path or col.name for col in request.columns]
@@ -46,8 +74,9 @@ class WorldBankSource(ApiSource):
             yield page
 
     def _pages(self, request: ReadRequest) -> Iterator[List[Dict[str, Any]]]:
-        if request.endpoint.table == "countries":
-            for _, records in self.client.pages(COUNTRIES_PATH, request.batch_size, {}):
+        path = self.LISTS.get(request.endpoint.table)
+        if path:
+            for _, records in self.client.pages(path, request.batch_size, {}):
                 yield records
             return
         indicators = request.endpoint.require_option("indicators", "World Bank")

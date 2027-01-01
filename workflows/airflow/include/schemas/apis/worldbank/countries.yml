@@ -8,7 +8,7 @@ _meta:
     region is "Aggregates" and they have no capital or coordinates. A public API with no key.
     iso2_code is what the indicator_values contract calls country_id, so the two join on it.
 
-# Types (worldbank_api): string | integer | number (decimal)
+# Types (worldbank_api): string | integer | number (decimal) | date (YYYY-MM-DD) | json (kept whole)
 source:
   type: worldbank_api
   endpoint: "/v2/country"
