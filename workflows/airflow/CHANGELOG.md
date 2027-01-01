@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.2.1] - 2027-01-01
+
+**Contributors:** Rodgers Nyangweso
+
+## Changed
+
+- **World Bank indicators from 1960.** `indicator_values` reads `date: "1960:2025"` (was `"2000:2025"`). It holds 158,004 rows (9 indicators × 266 countries and aggregates × 66 years), 113,199 with a value; the earlier years are often empty. A run takes about 2 minutes (was about 9 s): the API is slower on the older pages, and the whole range is re-read every night.
+
 ## [2.2.0] - 2027-01-01
 
 **Contributors:** Rodgers Nyangweso
