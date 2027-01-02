@@ -31,9 +31,47 @@ etl_sunculture_ep_to_postgres:
 
   tables:
     - name: premises
-      schema_path: postgres/sunculture_ep/premises.yml
+      schema_path: postgres/sunculture_ep/public/premises.yml
       destination_table: premises
       primary_key: [id] # the destination table's key - as the contract's source.primary_key
       enabled: true # false = no task; when every table of a DAG is off, no DAG
       destination_options:
         partition_by: null # not partitioned (Postgres/MySQL tables aren't, yet)
+
+# ----------------------------------------------------------------------------
+# local_postgres (world_bank) → ClickHouse Cloud (database test) - a test pipeline
+# ----------------------------------------------------------------------------
+etl_local_postgres_to_clickhouse_cloud:
+  description: "Test pipeline: the World Bank indicator values in local Postgres into ClickHouse Cloud's test database"
+
+  source:
+    connector: postgres
+    conn_id: local_postgres
+    database: local_postgres
+    schema: world_bank
+
+  destination:
+    connector: clickhouse
+    conn_id: sc_clickhouse_cloud
+    database: test # the shared test database - tables named test_<source>_<table>
+
+  defaults:
+    frequency_tier: on_demand # Manual runs only - set a tier when this should run on a schedule
+    # _sync_at → sync_at: the source's own _sync_at would otherwise clash with the _sync_at this
+    # pipeline adds (when the row reached ClickHouse); every other column is already snake_case
+    column_naming: snake_case
+
+  tables:
+    - name: indicator_values
+      schema_path: postgres/local_postgres/world_bank/indicator_values.yml
+      destination_table: test_world_bank_indicator_values
+      primary_key: [indicator_id, country_id, date] # the destination table's key - as the contract's source.primary_key
+      incremental_key: _sync_at # rows the World Bank pipeline wrote since the last run
+      enabled: true # false = no task; when every table of a DAG is off, no DAG
+      # upsert = INSERT into ReplacingMergeTree - collapses on ORDER BY
+      destination_options:
+        engine: ReplacingMergeTree
+        order_by: [indicator_id, country_id, date] # = the key: a re-read collapses onto the same row
+        # No version column: the last inserted copy wins. No partition: ReplacingMergeTree only
+        # collapses rows within a partition.
+        partition_by: null

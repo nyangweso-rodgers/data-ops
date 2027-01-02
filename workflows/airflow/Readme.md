@@ -213,6 +213,19 @@ source:
 The config checks its contract when it loads: `incremental_key` and `primary_key` must be active
 columns, transforms must fit the column types, and every type must map to the destination.
 
+**A contract's path is its table's full name in that engine**, one folder per real level:
+
+| Source | Full name | Contract |
+|---|---|---|
+| Postgres | `database.schema.table` | `include/schemas/postgres/<database>/<schema>/<table>.yml` |
+| MySQL | `database.table` (MySQL's schema *is* the database) | `include/schemas/mysql/<database>/<table>.yml` |
+| APIs | API and stream | `include/schemas/apis/<api>/<stream>.yml` |
+
+A Postgres contract names all three (`source.database`, `source.schema`, `source.table`), and
+the pipeline reading it must name the same three (`source.database`, `source.schema`, the
+table's `name`). So `schema1.table1` and `schema2.table1` each get their own contract, and a
+pipeline can't read one with the other's. Only Postgres contracts take `schema`.
+
 # Connections
 
 Connections are not created in the Airflow UI. Every connection is defined once, in
@@ -280,6 +293,7 @@ which keeps local logs bounded. See `docs/architecture.md`.
 | `etl_quotes_api_to_mysql_local__daily_30mins` | Quotable → local MySQL `quotes_test` (test) | every 30 min |
 | `etl_restcountries_api_to_postgres_local__daily` | REST Countries → local Postgres `public.countries` (test; needs `RESTCOUNTRIES_API_KEY`) | daily 23:30 EAT |
 | `etl_worldbank_api_to_postgres_local__daily` | World Bank catalogue (countries, 29.5k indicator definitions, sources, topics, regions, income levels, lending types) and 9 indicators' values (1960-2025) → local Postgres `world_bank` (test) | daily 23:30 EAT |
+| `etl_local_postgres_to_clickhouse_cloud__on_demand` | local Postgres `world_bank.indicator_values` → ClickHouse Cloud `test.test_world_bank_indicator_values` (test) | manual |
 
 # Integrating dbt with Airflow
 

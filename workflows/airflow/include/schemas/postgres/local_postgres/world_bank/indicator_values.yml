@@ -1,0 +1,77 @@
+_meta:
+  version: "1.0"
+  created: "2027-01-01"
+  owner: "Rodgers Nyangweso"
+  description: >
+    local_postgres world_bank.indicator_values - World Bank indicator values as the World Bank
+    pipeline (configs/apis/worldbank.yml) loads them: one row per indicator, country (or
+    aggregate) and year. _sync_at is when that pipeline last wrote the row; it rewrites every
+    row of its date range each night.
+
+source:
+  type: postgres
+  database: "local_postgres"
+  schema: "world_bank"
+  table: "indicator_values"
+  primary_key: [indicator_id, country_id, date]
+
+  columns:
+    indicator_id:
+      type: text
+      nullable: false
+      active: true
+
+    indicator_name:
+      type: text
+      nullable: true
+      active: true
+
+    country_id:
+      type: text
+      nullable: false
+      active: true
+
+    country_name:
+      type: text
+      nullable: true
+      active: true
+
+    country_iso3_code:
+      type: text
+      nullable: true
+      active: true
+
+    date:
+      type: text
+      nullable: false
+      active: true
+
+    value:
+      type: float8
+      nullable: true
+      active: true
+
+    unit:
+      type: text
+      nullable: true
+      active: true
+
+    obs_status:
+      type: text
+      nullable: true
+      active: true
+
+    decimal:
+      type: int4
+      nullable: true
+      active: true
+
+    _sync_at:
+      type: timestamptz # when the World Bank pipeline wrote the row - this pipeline's incremental_key
+      nullable: true
+      active: true
+
+    source_last_updated:
+      type: date
+      nullable: true
+      active: true

@@ -58,9 +58,9 @@ from typing import Any, Dict, List, Optional, Tuple
 from include import transforms
 from include.connectors import registry
 from include.loaders import connections
-from include.loaders.schema import COLUMN_NAMINGS, load_contract, load_schema
+from include.loaders.schema import COLUMN_NAMINGS, SCHEMA_DIALECTS, load_contract, load_schema
 from include.loaders.validation import check_keys, read_yaml
-from include.models import SchemaError, TableSchema
+from include.models import Contract, SchemaError, TableSchema
 
 logger = logging.getLogger(__name__)
 
@@ -562,7 +562,7 @@ def _check_table(spec: Dict[str, Any], pipeline: Dict[str, Any], tiers: Dict[str
 
     sink_connector = pipeline["destination"]["connector"]
     _check_relative_file(spec["schema_path"], SCHEMAS_ROOT, ".yml", "schema_path", where)
-    schema = _check_against_contract(spec, sink_connector, where)
+    schema = _check_against_contract(spec, pipeline["source"], sink_connector, where)
     if spec.get("query"):
         _check_relative_file(spec["query"], SQL_ROOT, ".sql", "query", where)
 
@@ -636,11 +636,14 @@ def _check_clickhouse_options(spec: Dict[str, Any], options: Dict[str, Any], sch
             )
 
 
-def _check_against_contract(spec: Dict[str, Any], sink_connector: str, where: str) -> Optional[TableSchema]:
+def _check_against_contract(spec: Dict[str, Any], source: Dict[str, Any], sink_connector: str,
+                            where: str) -> Optional[TableSchema]:
     """
     Everything sync.run would reject about the table's contract, caught at parse time so it
     shows as a config-error DAG instead of a failed run:
         the contract is valid and maps onto this destination (every type has a mapping)
+        a Postgres contract describes the table read: its database.schema.table = the pipeline's
+        source.database, source.schema and the table's name
         primary_key → active contract columns (a warning when it isn't the contract's source.primary_key)
         incremental_key → an active contract column
         transforms → their columns exist in the contract and fit (types, NOT NULL)
@@ -653,7 +656,9 @@ def _check_against_contract(spec: Dict[str, Any], sink_connector: str, where: st
     try:
         schema = load_schema(path, sink_connector, spec.get("column_naming") or "source",
                              primary_key=spec["primary_key"])
-        source_key = load_contract(path).primary_key
+        contract = load_contract(path)
+        _check_contract_names(contract, source, spec["name"], spec["schema_path"])
+        source_key = contract.primary_key
         if schema.primary_key and schema.primary_key != source_key:
             # A key the source doesn't guarantee unique: the destination keeps one row per key value
             logger.warning(
@@ -671,6 +676,18 @@ def _check_against_contract(spec: Dict[str, Any], sink_connector: str, where: st
     except transforms.TransformError as e:
         raise PipelineConfigError(f"{where}: transforms - {e}") from e
     return schema
+
+
+def _check_contract_names(contract: Contract, source: Dict[str, Any], table: str, schema_path: str) -> None:
+    """A Postgres contract names database.schema.table - the pipeline must read that same table"""
+    if contract.dialect not in SCHEMA_DIALECTS:
+        return
+    stated = (contract.database, contract.schema, contract.table)
+    read = (source.get("database"), source.get("schema"), table)
+    if stated != read:
+        raise SchemaError(f"schemas/{schema_path} describes {'.'.join(map(str, stated))}, but this pipeline "
+                          f"reads {'.'.join(map(str, read))} - wrong schema_path, or the contract's "
+                          "database/schema/table is out of date")
 
 
 def _check_relative_file(value: Any, root: Path, suffix: str, key: str, where: str):

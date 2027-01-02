@@ -49,6 +49,10 @@ class Contract:
     columns: List[SourceColumn]  # Active columns; target = source name
     endpoint: Optional[str] = None  # API contracts: the HTTP path they describe
     primary_key: Tuple[str, ...] = ()  # Source column names, in order; empty = no key
+    # The source table's name as the contract states it (schema: Postgres only)
+    database: Optional[str] = None
+    schema: Optional[str] = None
+    table: Optional[str] = None
 
 
 @dataclass(frozen=True)

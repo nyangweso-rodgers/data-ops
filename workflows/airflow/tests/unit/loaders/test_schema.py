@@ -48,7 +48,7 @@ def test_mysql_contract_to_postgres_with_snake_case():
 
 
 def test_same_contract_different_sinks():
-    premises = SCHEMAS_ROOT / "postgres/sunculture_ep/premises.yml"
+    premises = SCHEMAS_ROOT / "postgres/sunculture_ep/public/premises.yml"
     by_sink = {sink: {c.name: c.type for c in load_schema(premises, sink, primary_key=["id"]).target_columns}
                for sink in ("postgres", "clickhouse", "bigquery")}
     assert by_sink["postgres"]["account_id"] == "integer[]"
@@ -134,7 +134,7 @@ def test_targets_section_and_missing_meta_rejected(write_raw):
 # ----------------------------------------------------------------------------
 
 def test_unmappable_type_names_the_column(write_contract):
-    path = write_contract({"span": {"type": "interval"}}, type="postgres")
+    path = write_contract({"span": {"type": "interval"}}, type="postgres", database="db", schema="s", table="t")
     missing = "column 'span' → postgres: type 'interval' is missing from POSTGRES_TO_POSTGRES - add 'interval' to it"
     with pytest.raises(SchemaError, match=missing):
         load_schema(path, "postgres", primary_key=None)
@@ -196,3 +196,32 @@ def test_destination_key_must_be_active_contract_columns(write_contract, key, me
 ])
 def test_snake_case(name, expected):
     assert snake_case(name) == expected
+
+
+# ----------------------------------------------------------------------------
+# Full table names: database.schema.table for Postgres only
+# ----------------------------------------------------------------------------
+
+@pytest.mark.parametrize("names, missing", [
+    ({"database": "db", "table": "t"}, "source.schema"),
+    ({"schema": "s", "table": "t"}, "source.database"),
+    ({"database": "db", "schema": "s"}, "source.table"),
+    ({}, "source.database, source.schema, source.table"),
+])
+def test_postgres_contracts_name_database_schema_and_table(write_contract, names, missing):
+    path = write_contract({"id": {"type": "int4"}}, type="postgres", **names)
+    with pytest.raises(SchemaError, match=f"postgres contracts name their table in full - {missing} required"):
+        load_contract(path)
+
+
+def test_the_full_name_is_on_the_contract(write_contract):
+    contract = load_contract(write_contract({"id": {"type": "int4"}}, type="postgres",
+                                            database="db", schema="s", table="t"))
+    assert (contract.database, contract.schema, contract.table) == ("db", "s", "t")
+
+
+def test_only_postgres_contracts_have_a_schema(write_contract):
+    path = write_contract({"id": {"type": "int"}}, type="mysql", database="amtdb", schema="amtdb", table="t")
+    with pytest.raises(SchemaError, match="source.schema is only for \\['postgres'\\] contracts - mysql tables have "
+                                          "no schema level"):
+        load_contract(path)

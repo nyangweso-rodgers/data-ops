@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.4.0] - 2027-01-02
+
+**Contributors:** Rodgers Nyangweso
+
+## Added
+
+- **Postgres → ClickHouse test pipeline** `etl_local_postgres_to_clickhouse_cloud` (DAG `…__on_demand`, manual runs only), configured in `configs/postgres.yml`. It reads the World Bank values already in `local_postgres.world_bank.indicator_values` and upserts them into ClickHouse Cloud's shared `test` database, as `test_world_bank_indicator_values` (`ReplacingMergeTree`, ordered by `indicator_id, country_id, date`).
+  - The source contract is `schemas/postgres/local_postgres/world_bank/indicator_values.yml`, typed as the Postgres table is (`text`, `float8`, `int4`, `date`, `timestamptz`).
+  - Incremental on the source's `_sync_at`. `column_naming: snake_case` lands it as `sync_at`, so it doesn't clash with the `_sync_at` this pipeline adds.
+  - Tested twice: 158,004 rows each run, 158,004 after `FINAL`, and Kenya's 2024 population matches Postgres. The watermark saves nothing here: the World Bank pipeline writes every row with one `_sync_at`, so the inclusive `>=` re-reads them all.
+- **Postgres contracts name their table in full.** `source.database`, `source.schema` and `source.table` are required. Only Postgres contracts take `schema`: MySQL and the other sources have no schema level, and a `schema:` there fails.
+
+## Changed
+
+- **Postgres contracts live at `include/schemas/postgres/<database>/<schema>/<table>.yml`**, so the same table name in two schemas gets two contracts. `postgres/sunculture_ep/premises.yml` moved to `postgres/sunculture_ep/public/premises.yml` (version 1.2). MySQL stays `<database>/<table>`, APIs `<api>/<stream>`.
+- **A pipeline must read the table its Postgres contract names.** The loader compares the contract's `database.schema.table` with the pipeline's `source.database`, `source.schema` and the table's `name`, and fails the config when they differ, naming both.
+
 ## [2.3.0] - 2027-01-01
 
 **Contributors:** Rodgers Nyangweso

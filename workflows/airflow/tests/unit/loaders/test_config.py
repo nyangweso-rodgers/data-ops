@@ -522,3 +522,31 @@ def test_state_key_unique_across_blocks(configs):
     _write(configs, {"etl_a_to_sink": first, "etl_b_to_sink": second})
     result = load_pipelines(configs)
     assert "state_key 'mysql.amtdb.t__to__clickhouse.dw.t' is already used" in result.errors["etl_b_to_sink"][0]
+
+
+# ----------------------------------------------------------------------------
+# A Postgres contract names the table the pipeline reads
+# ----------------------------------------------------------------------------
+
+def _postgres_block(schema: str, name: str = "premises"):
+    block = _block(name=name, schema_path="postgres/sunculture_ep/public/premises.yml")
+    block["source"] = {"connector": "postgres", "conn_id": "pg", "database": "sunculture_ep", "schema": schema}
+    return block
+
+
+def test_a_postgres_contract_reads_the_table_it_names(configs):
+    _write(configs, {"etl_pg_to_sink": _postgres_block("public")})
+    [spec] = load_table_specs(configs)
+    assert (spec.source.schema, spec.source.table) == ("public", "premises")
+
+
+@pytest.mark.parametrize("schema, name, read", [
+    ("archive", "premises", "sunculture_ep.archive.premises"),  # same table name, another schema
+    ("public", "premise_types", "sunculture_ep.public.premise_types"),
+])
+def test_a_postgres_contract_for_another_table_is_rejected(configs, schema, name, read):
+    _write(configs, {"etl_pg_to_sink": _postgres_block(schema, name)})
+    message = (f"schemas/postgres/sunculture_ep/public/premises.yml describes sunculture_ep.public.premises, "
+               f"but this pipeline reads {read}")
+    with pytest.raises(PipelineConfigError, match=re.escape(message)):
+        load_table_specs(configs)

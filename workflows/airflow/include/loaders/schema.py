@@ -15,8 +15,11 @@ any destination. The same file serves every pipeline that reads that table:
       endpoint: /rest/api/3/...   # API contracts (type *_api) only, and REQUIRED there: the HTTP path the
                                   # contract describes, relative to the connection host. The connector checks
                                   # it against the stream it reads, so a contract can't feed the wrong stream.
-      database: amt               # informational
-      table: accounts             # informational
+      database: amt               # the source table's full name, as the engine spells it. Postgres
+      schema: public              # contracts: database, schema and table are REQUIRED, and the
+      table: accounts             # pipeline that reads them must name the same three (config.py).
+                                  # schema is for Postgres only - MySQL/ClickHouse have no schema level.
+                                  # Other contracts: database/table are informational.
       primary_key: [id]           # the SOURCE table's key, in order (composite: [tenant_id, id]) - active
                                   # column names; its columns are NOT NULL. Describes the source only: the
                                   # destination's key is the pipeline config's per-table primary_key.
@@ -49,7 +52,10 @@ SYNC_AT_COLUMN = "_sync_at"  # The one auto_generated column the runner fills
 TOP_KEYS = {"_meta", "source"}
 META_KEYS = {"version", "created", "owner", "description"}  # all required
 META_VERSION = re.compile(r"\d+\.\d+(\.\d+)?")
-SOURCE_KEYS = {"type", "endpoint", "database", "table", "primary_key", "columns", "description"}
+SOURCE_KEYS = {"type", "endpoint", "database", "schema", "table", "primary_key", "columns", "description"}
+# Source types whose tables are named database.schema.table - their contracts name all three,
+# and live at include/schemas/<type>/<database>/<schema>/<table>.yml
+SCHEMA_DIALECTS = {"postgres"}
 API_TYPE_SUFFIX = "_api"  # jira_api, ccs_api ... - API contracts, which must name their endpoint
 COLUMN_KEYS = {"type", "nullable", "active", "source_path", "description"}
 BOOLEAN_COLUMN_KEYS = ("nullable", "active")
@@ -132,6 +138,16 @@ def _validate_schema(data: Dict[str, Any], path: Path) -> None:
     elif endpoint is not None:
         raise SchemaError(f"{path}: source.endpoint is only for API contracts (type *{API_TYPE_SUFFIX}), "
                           f"not {dialect}")
+
+    if dialect in SCHEMA_DIALECTS:
+        unnamed = [k for k in ("database", "schema", "table") if not isinstance(source.get(k), str) or not source[k]]
+        if unnamed:
+            names = "source." + ", source.".join(unnamed)
+            raise SchemaError(f"{path}: {dialect} contracts name their table in full - {names} required "
+                              "(database.schema.table)")
+    elif "schema" in source:
+        raise SchemaError(f"{path}: source.schema is only for {sorted(SCHEMA_DIALECTS)} contracts - {dialect} "
+                          "tables have no schema level (name the database and table)")
 
     columns = source.get("columns")
     if not isinstance(columns, dict) or not columns:
@@ -223,7 +239,8 @@ def _build_contract(source: Dict[str, Any]) -> Contract:
             nullable=bool(spec.get("nullable", True)) and not primary_key,
         ))
     return Contract(dialect=str(source["type"]).lower(), columns=columns, endpoint=source.get("endpoint"),
-                    primary_key=key)
+                    primary_key=key, database=source.get("database"), schema=source.get("schema"),
+                    table=source.get("table"))
 
 
 def _build_mappings(contract: Contract, sink_connector: str, column_naming: str, primary_key: Tuple[str, ...],
